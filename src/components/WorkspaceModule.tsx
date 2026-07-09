@@ -248,7 +248,7 @@ How can I assist you with clinical evaluation, differential diagnosis, or therap
         {
           id: (Date.now() + 1).toString(),
           sender: 'assistant',
-          text: `⚠️ **NeuroVerse Error**: ${error.message || 'Failed to communicate with AI model. Please verify your Gemini API key in the AI Studio sidebar.'}`,
+          text: `⚠️ **NeuroVerse Error**: ${error.message || 'Failed to communicate with AI model. Please verify your Gemini API key.'}`,
           timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
         }
       ]);
