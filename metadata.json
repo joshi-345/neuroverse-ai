@@ -1,0 +1,6 @@
+{
+  "name": "NeuroVerse AI",
+  "description": "An Intelligent Neuroscience Analytics Platform for Brain Research, Clinical Decision Support, and Multimodal Neuroanalytics.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
