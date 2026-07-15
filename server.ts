@@ -245,4 +245,7 @@ Remember: Draft this with the technical rigor of a leading clinical neuroscienti
   });
 }
 
-startServer();
+startServer().catch((error) => {
+  console.error("[NeuroVerse Server] Failed to start:", error);
+  process.exit(1);
+});

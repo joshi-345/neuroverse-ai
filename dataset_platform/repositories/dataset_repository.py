@@ -4,6 +4,7 @@ import uuid
 from typing import Any
 from uuid import UUID
 
+from loguru import logger
 from sqlalchemy import select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
@@ -34,16 +35,33 @@ class DatasetRepository:
         self._fallback_changes: list[DatasetChange] = []
         self._fallback_snapshots: list[MetadataSnapshot] = []
 
+    def _recover_from_db_error(self, operation: str, error: SQLAlchemyError) -> None:
+        """Surface a database error and roll back so the session stays usable.
+
+        The in-memory fallback keeps the API responsive when the database is
+        unavailable, but the failure must not be swallowed silently: it is
+        logged, and the transaction is rolled back so a failed commit/query
+        does not leave the session in an unusable ``PendingRollbackError`` state
+        for the remainder of the request.
+        """
+        logger.warning("Database operation '{}' failed; using in-memory fallback: {}", operation, error)
+        try:
+            self.session.rollback()
+        except SQLAlchemyError as rollback_error:
+            logger.error("Rollback after '{}' failed: {}", operation, rollback_error)
+
     def list_datasets(self) -> list[Dataset]:
         try:
             return list(self.session.scalars(select(Dataset)).all())
-        except SQLAlchemyError:
+        except SQLAlchemyError as error:
+            self._recover_from_db_error("list_datasets", error)
             return list(self._fallback_datasets)
 
     def get_dataset(self, dataset_id: UUID) -> Dataset | None:
         try:
             return self.session.get(Dataset, dataset_id)
-        except SQLAlchemyError:
+        except SQLAlchemyError as error:
+            self._recover_from_db_error("get_dataset", error)
             return next((dataset for dataset in self._fallback_datasets if dataset.id == dataset_id), None)
 
     def create_dataset(self, dataset: Dataset) -> Dataset:
@@ -54,7 +72,8 @@ class DatasetRepository:
             self.session.commit()
             self.session.refresh(dataset)
             return dataset
-        except SQLAlchemyError:
+        except SQLAlchemyError as error:
+            self._recover_from_db_error("create_dataset", error)
             self._fallback_datasets.append(dataset)
             return dataset
 
@@ -63,7 +82,8 @@ class DatasetRepository:
             self.session.commit()
             self.session.refresh(dataset)
             return dataset
-        except SQLAlchemyError:
+        except SQLAlchemyError as error:
+            self._recover_from_db_error("update_dataset", error)
             for index, current in enumerate(self._fallback_datasets):
                 if current.id == dataset.id:
                     self._fallback_datasets[index] = dataset
@@ -74,7 +94,8 @@ class DatasetRepository:
         try:
             self.session.delete(dataset)
             self.session.commit()
-        except SQLAlchemyError:
+        except SQLAlchemyError as error:
+            self._recover_from_db_error("delete_dataset", error)
             self._fallback_datasets = [current for current in self._fallback_datasets if current.id != dataset.id]
 
     def add_metadata(self, dataset_id: UUID, key: str, value: Any) -> DatasetMetadata:
@@ -86,7 +107,8 @@ class DatasetRepository:
             self.session.commit()
             self.session.refresh(metadata)
             return metadata
-        except SQLAlchemyError:
+        except SQLAlchemyError as error:
+            self._recover_from_db_error("add_metadata", error)
             self._fallback_metadata.append(metadata)
             return metadata
 
@@ -99,7 +121,8 @@ class DatasetRepository:
             self.session.commit()
             self.session.refresh(version_entry)
             return version_entry
-        except SQLAlchemyError:
+        except SQLAlchemyError as error:
+            self._recover_from_db_error("add_version", error)
             self._fallback_versions.append(version_entry)
             return version_entry
 
@@ -112,14 +135,16 @@ class DatasetRepository:
             self.session.commit()
             self.session.refresh(report)
             return report
-        except SQLAlchemyError:
+        except SQLAlchemyError as error:
+            self._recover_from_db_error("add_validation_report", error)
             self._fallback_reports.append(report)
             return report
 
     def list_versions(self, dataset_id: UUID) -> list[DatasetVersion]:
         try:
             return list(self.session.scalars(select(DatasetVersion).where(DatasetVersion.dataset_id == dataset_id)).all())
-        except SQLAlchemyError:
+        except SQLAlchemyError as error:
+            self._recover_from_db_error("list_versions", error)
             return [version for version in self._fallback_versions if version.dataset_id == dataset_id]
 
     def create_version(self, version: DatasetVersion) -> DatasetVersion:
@@ -130,14 +155,16 @@ class DatasetRepository:
             self.session.commit()
             self.session.refresh(version)
             return version
-        except SQLAlchemyError:
+        except SQLAlchemyError as error:
+            self._recover_from_db_error("create_version", error)
             self._fallback_versions.append(version)
             return version
 
     def get_version(self, version_id: UUID) -> DatasetVersion | None:
         try:
             return self.session.get(DatasetVersion, version_id)
-        except SQLAlchemyError:
+        except SQLAlchemyError as error:
+            self._recover_from_db_error("get_version", error)
             return next((version for version in self._fallback_versions if version.id == version_id), None)
 
     def update_version(self, version: DatasetVersion) -> DatasetVersion:
@@ -145,7 +172,8 @@ class DatasetRepository:
             self.session.commit()
             self.session.refresh(version)
             return version
-        except SQLAlchemyError:
+        except SQLAlchemyError as error:
+            self._recover_from_db_error("update_version", error)
             for index, current in enumerate(self._fallback_versions):
                 if current.id == version.id:
                     self._fallback_versions[index] = version
@@ -160,14 +188,16 @@ class DatasetRepository:
             self.session.commit()
             self.session.refresh(entry)
             return entry
-        except SQLAlchemyError:
+        except SQLAlchemyError as error:
+            self._recover_from_db_error("add_manifest_entry", error)
             self._fallback_manifest_entries.append(entry)
             return entry
 
     def list_manifest_entries(self, version_id: UUID) -> list[DatasetManifestEntry]:
         try:
             return list(self.session.scalars(select(DatasetManifestEntry).where(DatasetManifestEntry.version_id == version_id)).all())
-        except SQLAlchemyError:
+        except SQLAlchemyError as error:
+            self._recover_from_db_error("list_manifest_entries", error)
             return [entry for entry in self._fallback_manifest_entries if entry.version_id == version_id]
 
     def add_lineage(self, lineage: DatasetLineage) -> DatasetLineage:
@@ -178,7 +208,8 @@ class DatasetRepository:
             self.session.commit()
             self.session.refresh(lineage)
             return lineage
-        except SQLAlchemyError:
+        except SQLAlchemyError as error:
+            self._recover_from_db_error("add_lineage", error)
             self._fallback_lineage.append(lineage)
             return lineage
 
@@ -194,7 +225,8 @@ class DatasetRepository:
                 }
                 for row in rows
             ]
-        except SQLAlchemyError:
+        except SQLAlchemyError as error:
+            self._recover_from_db_error("get_lineage", error)
             return [
                 {
                     "id": str(row.id),
@@ -213,7 +245,8 @@ class DatasetRepository:
             self.session.commit()
             self.session.refresh(provenance)
             return provenance
-        except SQLAlchemyError:
+        except SQLAlchemyError as error:
+            self._recover_from_db_error("add_provenance", error)
             self._fallback_provenance.append(provenance)
             return provenance
 
@@ -231,7 +264,8 @@ class DatasetRepository:
                 }
                 for row in rows
             ]
-        except SQLAlchemyError:
+        except SQLAlchemyError as error:
+            self._recover_from_db_error("get_provenance", error)
             return [
                 {
                     "id": str(row.id),
@@ -253,7 +287,8 @@ class DatasetRepository:
             self.session.commit()
             self.session.refresh(change)
             return change
-        except SQLAlchemyError:
+        except SQLAlchemyError as error:
+            self._recover_from_db_error("add_change", error)
             self._fallback_changes.append(change)
             return change
 
@@ -266,14 +301,16 @@ class DatasetRepository:
             self.session.commit()
             self.session.refresh(metadata_snapshot)
             return metadata_snapshot
-        except SQLAlchemyError:
+        except SQLAlchemyError as error:
+            self._recover_from_db_error("add_metadata_snapshot", error)
             self._fallback_snapshots.append(metadata_snapshot)
             return metadata_snapshot
 
     def get_history(self, version_id: UUID) -> dict[str, Any]:
         try:
             changes = self.session.scalars(select(DatasetChange).where(DatasetChange.version_id == version_id)).all()
-        except SQLAlchemyError:
+        except SQLAlchemyError as error:
+            self._recover_from_db_error("get_history", error)
             changes = [change for change in self._fallback_changes if change.version_id == version_id]
         return {
             "version_id": str(version_id),
