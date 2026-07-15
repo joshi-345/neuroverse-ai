@@ -66,7 +66,7 @@ class IngestionService:
             try:
                 parsed = json.loads(payload.decode("utf-8"))
                 return {"schema": list(parsed.keys()) if isinstance(parsed, dict) else [], "type": type(parsed).__name__}
-            except Exception:
+            except (json.JSONDecodeError, UnicodeDecodeError):
                 return {"schema": [], "type": "invalid-json"}
         if file_type == "archive":
             return {"entries": []}
