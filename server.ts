@@ -3,6 +3,7 @@ import path from "path";
 import dotenv from "dotenv";
 import { createServer as createViteServer } from "vite";
 import { GoogleGenAI } from "@google/genai";
+import { clearSession, createSession, currentSession, login, requireAuth, requireConsent, signup } from "./server/auth";
 
 dotenv.config();
 
@@ -74,6 +75,24 @@ async function startServer() {
 
   app.use(express.json());
 
+  app.post("/api/auth/signup", (req, res) => {
+    try {
+      const role = (req.body.role as Role | undefined) ?? "researcher";
+      const user = signup(req.body.email ?? "", req.body.password ?? "", role);
+      createSession(res, user);
+      res.status(201).json(user);
+    } catch (error) { res.status(400).json({ error: error instanceof Error ? error.message : "Unable to create account" }); }
+  });
+  app.post("/api/auth/login", (req, res) => {
+    const user = login(req.body.email ?? "", req.body.password ?? "");
+    if (!user) { res.status(401).json({ error: "Invalid email or password" }); return; }
+    createSession(res, user);
+    res.json(user);
+  });
+  app.post("/api/auth/logout", (_req, res) => { clearSession(res); res.status(204).end(); });
+  app.get("/api/auth/me", (req, res) => { const session = currentSession(req); if (!session) { res.status(401).json({ error: "Session missing or expired" }); return; } res.json({ id: session.id, email: session.email, role: session.role, consentAcceptedAt: session.consentAcceptedAt }); });
+  app.post("/api/auth/consent", requireAuth(["clinician", "admin"]), (req, res) => { const acceptedAt = new Date().toISOString(); createSession(res, req.auth!, acceptedAt); res.json({ id: req.auth!.id, email: req.auth!.email, role: req.auth!.role, consentAcceptedAt: acceptedAt }); });
+
   // Health check
   app.get("/api/health", (req, res) => {
     res.json({ status: "ok", time: new Date().toISOString() });
@@ -115,7 +134,7 @@ async function startServer() {
   });
 
   // AI Chatbot endpoint
-  app.post("/api/chat", async (req, res) => {
+  app.post("/api/chat", requireAuth(["clinician", "admin"]), requireConsent, async (req, res) => {
     const { message, history, context } = req.body;
 
     try {
@@ -150,7 +169,7 @@ Answer the user's questions in markdown format using this active patient/session
   });
 
   // AI Clinical Report Generator endpoint
-  app.post("/api/generate-report", async (req, res) => {
+  app.post("/api/generate-report", requireAuth(["clinician", "admin"]), requireConsent, async (req, res) => {
     const { sessionData } = req.body;
 
     try {
@@ -191,7 +210,7 @@ Remember: Draft this with the technical rigor of a leading clinical neuroscienti
   });
 
   // AI Research search with Google Search Grounding
-  app.post("/api/research", async (req, res) => {
+  app.post("/api/research", requireAuth(["clinician", "researcher", "admin"]), async (req, res) => {
     const { context } = req.body;
     try {
       const ai = getGeminiClient();

@@ -33,8 +33,8 @@ class StorageService:
         storage_path_obj.write_bytes(data)
 
         storage_object = StorageObject(
-            dataset_id=payload["dataset_id"],
-            version_id=payload["version_id"],
+            dataset_id=str(payload["dataset_id"]),
+            version_id=str(payload["version_id"]),
             modality=payload["modality"],
             layer=payload["layer"],
             file_type=payload["file_type"],

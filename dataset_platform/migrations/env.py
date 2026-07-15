@@ -3,7 +3,8 @@ from sqlalchemy import engine_from_config, pool
 from alembic import context
 
 from dataset_platform.database import Base
-from dataset_platform.models.dataset import Dataset, DatasetVersion, DatasetFile, DatasetMetadata, ValidationReport
+# Import the model registry so all tables are visible to autogenerate
+from dataset_platform.models import *  # noqa: F401, F403
 
 config = context.config
 if config.config_file_name is not None:

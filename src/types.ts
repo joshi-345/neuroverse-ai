@@ -102,3 +102,33 @@ export interface NeuroVerseSession {
   bciState: BciState;
   spikingMetrics: SpikingNeuralMetrics;
 }
+
+/** Lightweight summary of a saved session shown in the sidebar session list. */
+export interface SavedSessionSummary {
+  id: string;
+  name: string;
+  age: number;
+  gender: string;
+  clinicalNotes: string;
+  medications: string;
+  restingHr: number;
+  bloodPressure: string;
+  handedness: string;
+  date: string;
+  type: string;
+  mmse: number;
+}
+
+/** The live session context passed to the Workspace module.
+ *  Does not always include BCI/spiking data (those modules are independent). */
+export interface SessionContext {
+  patient: PatientProfile;
+  activeTumorPreset: BrainTumorPresetId;
+  activeEegPreset: EegStateId;
+  neurodegenerativeInputs: NeurodegenerativeRiskInputs;
+  stressSimulationMode: 'resting' | 'stroop' | 'meditation' | 'math';
+  systemUptimeSec: number;
+  bciState?: BciState;
+  spikingMetrics?: SpikingNeuralMetrics;
+}
+

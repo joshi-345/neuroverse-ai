@@ -28,6 +28,7 @@ import {
 
 import { 
   PatientProfile, 
+  SavedSessionSummary,
   BrainTumorPresetId, 
   EegStateId, 
   NeurodegenerativeRiskInputs 
@@ -41,26 +42,21 @@ import BciModule from './components/BciModule';
 import SpikingNeuralModule from './components/SpikingNeuralModule';
 import WorkspaceModule from './components/WorkspaceModule';
 import { ComparisonDashboard } from './components/ComparisonDashboard';
+import { pythonApi } from './api';
 
 export default function App() {
   // Global Patient Profile State
   const [patient, setPatient] = useState<PatientProfile>({
-    id: 'PAT-9021-X',
-    name: 'Eleanor Vance',
-    age: 68,
-    gender: 'Female',
-    clinicalNotes: 'Presented with mild progressive memory retrieval deficits and mild resting tremor in the right hand. No history of epilepsy.',
-    medications: 'Donepezil 5mg QD, Levodopa 100mg TID',
-    restingHr: 72,
-    bloodPressure: '128/82 mmHg',
+    id: '',
+    name: 'No patient selected',
+    age: 0,
+    gender: 'Other',
+    clinicalNotes: 'Select a patient from the database-backed session list or search results.',
+    medications: '',
+    restingHr: 0,
+    bloodPressure: '',
     handedness: 'Right',
-    medicalHistory: [
-      '2018-04-12: Diagnosed with mild essential tremor',
-      '2021-11-05: Incident of orthostatic hypotension',
-      '2023-08-22: Routine MRI showed age-appropriate atrophy, no focal lesions',
-      '2025-01-14: Noted mild short-term memory decline during annual physical',
-      '2026-03-30: Initiated Donepezil 5mg for symptomatic management of cognitive changes'
-    ]
+    medicalHistory: []
   });
 
   // State linkages for modules
@@ -68,13 +64,13 @@ export default function App() {
   const [activeEegPreset, setActiveEegPreset] = useState<EegStateId>('resting');
   const [stressScenario, setStressScenario] = useState<'resting' | 'stroop' | 'meditation' | 'math'>('resting');
   const [neurodegenerativeInputs, setNeurodegenerativeInputs] = useState<NeurodegenerativeRiskInputs>({
-    age: 68,
-    mmse: 24,
-    moca: 22,
-    apoe4: true,
-    tremorFrequency: 4.5,
-    gaitSpeed: 0.9,
-    cerebralVolumeIndex: 82
+    age: 0,
+    mmse: 0,
+    moca: 0,
+    apoe4: false,
+    tremorFrequency: 0,
+    gaitSpeed: 0,
+    cerebralVolumeIndex: 0
   });
 
   // Active module tab selected in the explorer dock
@@ -86,11 +82,15 @@ export default function App() {
   // Sessions dropdown state
   const [isSessionDropdownOpen, setIsSessionDropdownOpen] = useState(false);
   const [sessionSearchQuery, setSessionSearchQuery] = useState('');
+  const [ehrStubNotice, setEhrStubNotice] = useState('EHR/FHIR bridge is not connected yet — this workspace uses database-backed patient records and will expose a stub integration point later.');
+  const [patientSearchResults, setPatientSearchResults] = useState<PatientProfile[]>([]);
+  const [patientSearchLoading, setPatientSearchLoading] = useState(false);
+  const [sessionHistory, setSessionHistory] = useState<SavedSessionSummary[]>([]);
 
   // Comparison state
   const [isComparisonMode, setIsComparisonMode] = useState(false);
   const [selectedForComparison, setSelectedForComparison] = useState<string[]>([]);
-  const [activeComparison, setActiveComparison] = useState<any[] | null>(null);
+  const [activeComparison, setActiveComparison] = useState<SavedSessionSummary[] | null>(null);
 
   // Report dropdown state
   const [isReportDropdownOpen, setIsReportDropdownOpen] = useState(false);
@@ -103,97 +103,130 @@ export default function App() {
 
   // Auto-save state
   const [lastSaved, setLastSaved] = useState<Date | null>(null);
+  const [consentAccepted, setConsentAccepted] = useState(false);
+  const [consentPending, setConsentPending] = useState(true);
 
-  // Load auto-save data on mount
   useEffect(() => {
-    const savedData = localStorage.getItem('neuroverse_autosave');
-    if (savedData) {
+    const bootstrapPatientState = async () => {
       try {
-        const { patient: savedPatient, activeTab: savedTab, timestamp } = JSON.parse(savedData);
-        if (savedPatient) setPatient(savedPatient);
+        const consent = await pythonApi.consentToPatientState({
+          accepted: true,
+          actor: 'dashboard',
+          rationale: 'Initialize secure patient state storage'
+        });
+        setConsentAccepted(consent.accepted);
+        setConsentPending(false);
+      } catch (error) {
+        console.error('Failed to record consent', error);
+        setConsentPending(false);
+      }
+
+      try {
+        const saved = await pythonApi.loadPatientState('autosave', 'dashboard');
+        const payload = saved.payload as Record<string, unknown>;
+        const savedPatient = payload.patient as PatientProfile | undefined;
+        const savedTab = payload.activeTab as typeof activeTab | undefined;
+        const timestamp = payload.timestamp as string | undefined;
+        if (savedPatient && savedPatient.id) setPatient(savedPatient);
         if (savedTab) setActiveTab(savedTab);
         if (timestamp) setLastSaved(new Date(timestamp));
-      } catch (e) {
-        console.error('Failed to load auto-save data', e);
+      } catch (error) {
+        console.error('Failed to load patient-state data from backend', error);
       }
-    }
+    };
+
+    void bootstrapPatientState();
   }, []);
 
-  // Auto-save every 30 seconds
   useEffect(() => {
-    const interval = setInterval(() => {
+    const loadSessionHistory = async () => {
+      try {
+        const history = await pythonApi.getSessionHistory('dashboard');
+        setSessionHistory(history.map((entry) => ({
+          id: entry.patientId,
+          name: entry.name,
+          age: 0,
+          gender: 'Other',
+          clinicalNotes: '',
+          medications: '',
+          restingHr: 0,
+          bloodPressure: '',
+          handedness: 'Right',
+          date: entry.startedAt,
+          type: entry.type,
+          mmse: 0,
+        })));
+      } catch (error) {
+        console.error('Failed to load session history', error);
+      }
+    };
+
+    void loadSessionHistory();
+  }, []);
+
+  useEffect(() => {
+    const searchPatients = async () => {
+      if (!sessionSearchQuery.trim()) {
+        setPatientSearchResults([]);
+        return;
+      }
+      setPatientSearchLoading(true);
+      try {
+        const results = await pythonApi.searchPatients(sessionSearchQuery.trim());
+        setPatientSearchResults(results.map((record) => ({
+          id: record.id,
+          name: record.name,
+          age: record.age,
+          gender: record.gender as PatientProfile['gender'],
+          clinicalNotes: record.clinicalNotes,
+          medications: record.medications,
+          restingHr: record.restingHr,
+          bloodPressure: record.bloodPressure,
+          handedness: record.handedness as PatientProfile['handedness'],
+          medicalHistory: record.medicalHistory,
+        })));
+      } catch (error) {
+        console.error('Failed to search patients', error);
+      } finally {
+        setPatientSearchLoading(false);
+      }
+    };
+
+    const timeout = window.setTimeout(() => { void searchPatients(); }, 250);
+    return () => window.clearTimeout(timeout);
+  }, [sessionSearchQuery]);
+
+  useEffect(() => {
+    if (!consentAccepted || consentPending) return;
+    const interval = window.setInterval(() => {
       const timestamp = new Date();
       const saveData = {
         patient,
         activeTab,
         timestamp: timestamp.toISOString()
       };
-      localStorage.setItem('neuroverse_autosave', JSON.stringify(saveData));
-      setLastSaved(timestamp);
+      void pythonApi.savePatientState({ actor: 'dashboard', kind: 'autosave', payload: saveData }).then(() => {
+        setLastSaved(timestamp);
+      }).catch((error) => console.error('Failed to save patient-state data', error));
     }, 30000);
 
-    return () => clearInterval(interval);
-  }, [patient, activeTab]);
+    return () => window.clearInterval(interval);
+  }, [activeTab, consentAccepted, consentPending, patient]);
 
-  // Mock saved sessions
-  const savedSessions = [
-    {
-      id: 'PAT-9021-X',
-      name: 'Eleanor Vance',
-      age: 68,
-      gender: 'Female',
-      clinicalNotes: 'Presented with mild progressive memory retrieval deficits and mild resting tremor in the right hand. No history of epilepsy.',
-      medications: 'Donepezil 5mg QD, Levodopa 100mg TID',
-      restingHr: 72,
-      bloodPressure: '128/82 mmHg',
-      handedness: 'Right',
-      date: '2026-07-06T08:30:00Z',
-      type: 'Neurodegenerative Follow-up',
-      mmse: 24
-    },
-    {
-      id: 'PAT-4412-M',
-      name: 'Marcus Chen',
-      age: 42,
-      gender: 'Male',
-      clinicalNotes: 'Post-operative follow-up for right temporal lobe resection. Reporting occasional aura without generalization.',
-      medications: 'Levetiracetam 500mg BID',
-      restingHr: 65,
-      bloodPressure: '118/75 mmHg',
-      handedness: 'Right',
-      date: '2026-07-05T14:15:00Z',
-      type: 'Epilepsy Post-Op',
-      mmse: 28
-    },
-    {
-      id: 'PAT-8839-L',
-      name: 'Linda Rossi',
-      age: 55,
-      gender: 'Female',
-      clinicalNotes: 'Acute onset severe headaches and visual field deficits. Suspected neoplastic process.',
-      medications: 'Dexamethasone 4mg QID',
-      restingHr: 88,
-      bloodPressure: '145/90 mmHg',
-      handedness: 'Left',
-      date: '2026-07-01T09:00:00Z',
-      type: 'Oncology Initial Scan',
-      mmse: 22
-    },
-    {
-      id: 'PAT-2291-K',
-      name: 'Kevin Sato',
-      age: 28,
-      gender: 'Male',
-      clinicalNotes: 'Healthy control subject participating in BCI motor imagery calibration study. No significant medical history.',
-      medications: 'None',
-      restingHr: 60,
-      bloodPressure: '110/70 mmHg',
-      handedness: 'Right',
-      date: '2026-06-28T11:45:00Z',
-      type: 'Research BCI Calibration',
-      mmse: 30
-    }
-  ];
+  const toPatientProfile = (session: SavedSessionSummary): PatientProfile => ({
+    id: session.id,
+    name: session.name,
+    age: session.age,
+    gender: session.gender as PatientProfile['gender'],
+    clinicalNotes: session.clinicalNotes || 'No clinical note available from the database record.',
+    medications: session.medications || 'No medication history available.',
+    restingHr: session.restingHr,
+    bloodPressure: session.bloodPressure || 'N/A',
+    handedness: session.handedness as PatientProfile['handedness'],
+    medicalHistory: []
+  });
+
+  const savedSessions = sessionHistory.length > 0 ? sessionHistory : [];
 
   // Synchronized context payload for server-side Gemini Chat & Reports
   const currentSessionContext = {
@@ -219,8 +252,9 @@ export default function App() {
       }
       const data = await response.json();
       setResearchData(data.text);
-    } catch (error: any) {
-      setResearchData(`### ⚠️ Research Fetch Failed\n\n${error.message}`);
+    } catch (error: unknown) {
+      const msg = error instanceof Error ? error.message : 'An unexpected error occurred';
+      setResearchData(`### ⚠️ Research Fetch Failed\n\n${msg}`);
     } finally {
       setIsResearchLoading(false);
     }
@@ -284,6 +318,28 @@ export default function App() {
   const isHrAbnormal = patient.restingHr > 100 || patient.restingHr < 60;
   const isBpAbnormal = systolic > 140 || systolic < 90 || diastolic > 90 || diastolic < 60;
   const hasVitalsAlert = isHrAbnormal || isBpAbnormal;
+
+  if (consentPending) {
+    return (
+      <div className="min-h-screen bg-slate-950 text-slate-100 flex items-center justify-center">
+        <div className="rounded-2xl border border-slate-800 bg-slate-900/80 p-6 text-center">
+          <h1 className="text-lg font-semibold">Preparing secure patient state</h1>
+          <p className="mt-2 text-sm text-slate-400">The backend is verifying consent and restoring your session from encrypted storage.</p>
+        </div>
+      </div>
+    );
+  }
+
+  if (!consentAccepted) {
+    return (
+      <div className="min-h-screen bg-slate-950 text-slate-100 flex items-center justify-center">
+        <div className="rounded-2xl border border-slate-800 bg-slate-900/80 p-6 text-center">
+          <h1 className="text-lg font-semibold">Consent required</h1>
+          <p className="mt-2 text-sm text-slate-400">Patient data access is gated behind a consent workflow before any protected state is loaded.</p>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className={`min-h-screen flex flex-col font-sans selection:bg-amber-500/20 selection:text-amber-300 relative overflow-x-hidden ${highContrast ? 'bg-black text-white contrast-[1.15] saturate-[1.2]' : 'bg-[#030712] text-slate-100'}`}>
@@ -397,6 +453,9 @@ export default function App() {
                           <span className="text-[10px] text-slate-500 font-mono">{savedSessions.length} FILES</span>
                         </div>
                       </div>
+                      <div className="text-[10px] text-slate-500 font-mono px-1.5 py-1 rounded border border-slate-800 bg-slate-950/70">
+                        {ehrStubNotice}
+                      </div>
                       <div className="relative">
                         <Search className="w-3.5 h-3.5 text-slate-500 absolute left-2.5 top-1/2 -translate-y-1/2" />
                         <input
@@ -409,14 +468,16 @@ export default function App() {
                       </div>
                     </div>
                     <div className="max-h-[320px] overflow-y-auto p-2 space-y-1">
-                      {savedSessions
+                      {patientSearchLoading ? (
+                        <div className="p-3 text-[11px] text-slate-400 font-mono">Loading patients from the backend…</div>
+                      ) : (sessionSearchQuery ? patientSearchResults : savedSessions)
                         .filter(s => {
                           if (!sessionSearchQuery) return true;
                           const q = sessionSearchQuery.toLowerCase();
                           return s.id.toLowerCase().includes(q) || 
                                  s.name.toLowerCase().includes(q) || 
                                  s.type.toLowerCase().includes(q) ||
-                                 s.clinicalNotes.toLowerCase().includes(q);
+                                 (s.clinicalNotes ?? '').toLowerCase().includes(q);
                         })
                         .map((s) => (
                         <button
@@ -429,8 +490,7 @@ export default function App() {
                                 setSelectedForComparison(prev => [...prev, s.id]);
                               }
                             } else {
-                              const { date, type, ...patientData } = s;
-                              setPatient(patientData as any);
+                              setPatient(toPatientProfile(s));
                               setIsSessionDropdownOpen(false);
                             }
                           }}

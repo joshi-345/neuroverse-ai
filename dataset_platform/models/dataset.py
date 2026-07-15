@@ -6,10 +6,10 @@ from enum import Enum as PyEnum
 from typing import Any
 
 from sqlalchemy import DateTime, ForeignKey, String, Text, Enum
-from sqlalchemy.dialects.postgresql import JSONB, UUID
+from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
-from dataset_platform.database import Base
+from dataset_platform.database import Base, JSONType
 
 
 class DatasetStatus(str, PyEnum):
@@ -54,7 +54,7 @@ class Dataset(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=datetime.utcnow, onupdate=datetime.utcnow)
     status: Mapped[DatasetStatus] = mapped_column(Enum(DatasetStatus), default=DatasetStatus.DRAFT)
     validation_status: Mapped[ValidationStatus] = mapped_column(Enum(ValidationStatus), default=ValidationStatus.PENDING)
-    tags: Mapped[dict[str, Any] | None] = mapped_column(JSONB, nullable=True)
+    tags: Mapped[dict[str, Any] | None] = mapped_column(JSONType, nullable=True)
 
     versions: Mapped[list["DatasetVersion"]] = relationship(back_populates="dataset", cascade="all, delete-orphan")
     files: Mapped[list["DatasetFile"]] = relationship(back_populates="dataset", cascade="all, delete-orphan")
@@ -78,15 +78,15 @@ class DatasetVersion(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=datetime.utcnow)
     status: Mapped[VersionStatus] = mapped_column(Enum(VersionStatus), default=VersionStatus.DRAFT)
     storage_location: Mapped[str | None] = mapped_column(String(500), nullable=True)
-    file_manifest: Mapped[dict[str, Any] | None] = mapped_column(JSONB, nullable=True)
+    file_manifest: Mapped[dict[str, Any] | None] = mapped_column(JSONType, nullable=True)
     file_count: Mapped[int] = mapped_column(default=0)
     dataset_size: Mapped[int] = mapped_column(default=0)
-    metadata_snapshot: Mapped[dict[str, Any] | None] = mapped_column(JSONB, nullable=True)
-    validation_report: Mapped[dict[str, Any] | None] = mapped_column(JSONB, nullable=True)
+    metadata_snapshot: Mapped[dict[str, Any] | None] = mapped_column(JSONType, nullable=True)
+    validation_report: Mapped[dict[str, Any] | None] = mapped_column(JSONType, nullable=True)
     checksum: Mapped[str | None] = mapped_column(String(255), nullable=True)
     digital_fingerprint: Mapped[str | None] = mapped_column(String(255), nullable=True)
-    provenance_summary: Mapped[dict[str, Any] | None] = mapped_column(JSONB, nullable=True)
-    lineage_summary: Mapped[dict[str, Any] | None] = mapped_column(JSONB, nullable=True)
+    provenance_summary: Mapped[dict[str, Any] | None] = mapped_column(JSONType, nullable=True)
+    lineage_summary: Mapped[dict[str, Any] | None] = mapped_column(JSONType, nullable=True)
 
     dataset: Mapped[Dataset] = relationship(back_populates="versions")
 
@@ -130,15 +130,15 @@ class DatasetProvenance(Base):
     license: Mapped[str | None] = mapped_column(String(100), nullable=True)
     citation: Mapped[str | None] = mapped_column(Text, nullable=True)
     import_timestamp: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
-    validation_history: Mapped[dict[str, Any] | None] = mapped_column(JSONB, nullable=True)
-    cleaning_pipeline: Mapped[list[str] | None] = mapped_column(JSONB, nullable=True)
-    preprocessing_pipeline: Mapped[list[str] | None] = mapped_column(JSONB, nullable=True)
-    feature_engineering_pipeline: Mapped[list[str] | None] = mapped_column(JSONB, nullable=True)
-    augmentation_operations: Mapped[list[str] | None] = mapped_column(JSONB, nullable=True)
-    label_updates: Mapped[list[str] | None] = mapped_column(JSONB, nullable=True)
-    export_history: Mapped[list[str] | None] = mapped_column(JSONB, nullable=True)
-    experiment_usage: Mapped[list[str] | None] = mapped_column(JSONB, nullable=True)
-    model_usage: Mapped[list[str] | None] = mapped_column(JSONB, nullable=True)
+    validation_history: Mapped[dict[str, Any] | None] = mapped_column(JSONType, nullable=True)
+    cleaning_pipeline: Mapped[list[str] | None] = mapped_column(JSONType, nullable=True)
+    preprocessing_pipeline: Mapped[list[str] | None] = mapped_column(JSONType, nullable=True)
+    feature_engineering_pipeline: Mapped[list[str] | None] = mapped_column(JSONType, nullable=True)
+    augmentation_operations: Mapped[list[str] | None] = mapped_column(JSONType, nullable=True)
+    label_updates: Mapped[list[str] | None] = mapped_column(JSONType, nullable=True)
+    export_history: Mapped[list[str] | None] = mapped_column(JSONType, nullable=True)
+    experiment_usage: Mapped[list[str] | None] = mapped_column(JSONType, nullable=True)
+    model_usage: Mapped[list[str] | None] = mapped_column(JSONType, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=datetime.utcnow)
 
 
@@ -149,7 +149,7 @@ class DatasetChange(Base):
     version_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("dataset_versions.id"), nullable=False)
     change_type: Mapped[str] = mapped_column(String(100), nullable=False)
     description: Mapped[str] = mapped_column(Text, nullable=False)
-    details: Mapped[dict[str, Any] | None] = mapped_column(JSONB, nullable=True)
+    details: Mapped[dict[str, Any] | None] = mapped_column(JSONType, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=datetime.utcnow)
 
 
@@ -158,7 +158,7 @@ class MetadataSnapshot(Base):
 
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     version_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("dataset_versions.id"), nullable=False)
-    snapshot: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False)
+    snapshot: Mapped[dict[str, Any]] = mapped_column(JSONType, nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=datetime.utcnow)
 
 
@@ -202,7 +202,7 @@ class DatasetMetadata(Base):
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     dataset_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("datasets.id"), nullable=False)
     key: Mapped[str] = mapped_column(String(255), nullable=False)
-    value: Mapped[Any] = mapped_column(JSONB, nullable=False)
+    value: Mapped[Any] = mapped_column(JSONType, nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=datetime.utcnow)
 
     dataset: Mapped[Dataset] = relationship(back_populates="metadata_items")
@@ -215,7 +215,7 @@ class ValidationReport(Base):
     dataset_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("datasets.id"), nullable=False)
     summary: Mapped[str] = mapped_column(Text, nullable=False)
     passed: Mapped[bool] = mapped_column(default=False)
-    report_json: Mapped[dict[str, Any] | None] = mapped_column(JSONB, nullable=True)
+    report_json: Mapped[dict[str, Any] | None] = mapped_column(JSONType, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=datetime.utcnow)
 
     dataset: Mapped[Dataset] = relationship(back_populates="validation_reports")

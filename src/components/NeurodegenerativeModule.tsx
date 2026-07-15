@@ -1,12 +1,12 @@
 import React from 'react';
 import { Target, AlertTriangle, ShieldCheck, HelpCircle, Activity } from 'lucide-react';
 import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Legend } from 'recharts';
-import { NeurodegenerativeRiskInputs, NeurodegenerativeRiskOutputs } from '../types';
+import { NeurodegenerativeRiskInputs, NeurodegenerativeRiskOutputs, SavedSessionSummary } from '../types';
 
 interface NeurodegenerativeModuleProps {
   inputs: NeurodegenerativeRiskInputs;
   patientId: string;
-  savedSessions: any[];
+  savedSessions: SavedSessionSummary[];
   onChangeInputs: (inputs: NeurodegenerativeRiskInputs) => void;
 }
 

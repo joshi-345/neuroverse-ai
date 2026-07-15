@@ -1,0 +1,30 @@
+{
+  "random_seed": 42,
+  "target_column": "progression_within_horizon",
+  "entity_column": "patient_id",
+  "test_size": 0.2,
+  "validation_size": 0.2,
+  "decision_threshold": 0.2,
+  "validation": {
+    "allowed_nulls": {
+      "moca_score": {"strategy": "median", "reason": "May be unavailable at a research encounter"}
+    },
+    "feature_ranges": {
+      "age": {"min": 18, "max": 100},
+      "moca_score": {"min": 0, "max": 30},
+      "hippocampal_volume": {"min": 1.0, "max": 12.0},
+      "apoe4_carrier": {"allowed_values": ["yes", "no"]}
+    },
+    "entity_stratification_rule": "ever_positive",
+    "class_balance_tolerance": 0.05
+  },
+  "models": {
+    "logistic_regression": {"solver": "liblinear", "class_weight": "balanced", "max_iter": 1000},
+    "ridge_logistic": {"solver": "liblinear", "penalty": "l2", "C": 1.0, "class_weight": "balanced", "max_iter": 1000},
+    "lasso_logistic": {"solver": "liblinear", "penalty": "l1", "C": 1.0, "class_weight": "balanced", "max_iter": 1000},
+    "elastic_net_logistic": {"solver": "saga", "penalty": "elasticnet", "l1_ratio": 0.5, "class_weight": "balanced", "max_iter": 2000},
+    "decision_tree": {"max_depth": 4, "min_samples_leaf": 10, "class_weight": "balanced"},
+    "random_forest": {"n_estimators": 200, "max_depth": 8, "min_samples_leaf": 5, "class_weight": "balanced", "n_jobs": -1},
+    "gradient_boosting": {"n_estimators": 150, "learning_rate": 0.05, "max_depth": 3, "min_child_weight": 10, "subsample": 0.8, "colsample_bytree": 0.8, "eval_metric": "logloss", "tree_method": "hist", "n_jobs": 1}
+  }
+}

@@ -1,0 +1,82 @@
+{
+  "roc_auc": 0.8287037037037037,
+  "pr_auc": 0.5512701418951419,
+  "precision": 0.3076923076923077,
+  "recall": 1.0,
+  "f1": 0.47058823529411764,
+  "threshold": 0.2,
+  "confusion_matrix": [
+    [
+      9,
+      27
+    ],
+    [
+      0,
+      12
+    ]
+  ],
+  "calibration_curve": {
+    "observed": [
+      0.0,
+      0.0,
+      0.0,
+      0.25,
+      0.0,
+      0.2,
+      0.5,
+      0.6,
+      0.4,
+      0.6
+    ],
+    "predicted": [
+      0.13960120543023316,
+      0.1847957408978489,
+      0.29852158462201156,
+      0.3693864038033648,
+      0.40477083033722155,
+      0.45263134738343924,
+      0.5416236377147109,
+      0.5921560083108772,
+      0.6676301261143834,
+      0.788278991082683
+    ]
+  },
+  "model": "elastic_net_logistic",
+  "training_seconds": 0.12116979999700561,
+  "timestamp": "2026-07-14T14:31:39.767765+00:00",
+  "config": {
+    "solver": "saga",
+    "penalty": "elasticnet",
+    "l1_ratio": 0.5,
+    "class_weight": "balanced",
+    "max_iter": 2000
+  },
+  "split_class_balance": {
+    "overall": 0.25,
+    "train": 0.25,
+    "validation": 0.25,
+    "test": 0.25
+  },
+  "feature_importance": [
+    {
+      "feature": "hippocampal_volume",
+      "importance_mean": 0.17601164807239572,
+      "importance_std": 0.09248856116623327
+    },
+    {
+      "feature": "moca_score",
+      "importance_mean": 0.1145585450178879,
+      "importance_std": 0.05287817591456877
+    },
+    {
+      "feature": "age",
+      "importance_mean": 0.036971438146352356,
+      "importance_std": 0.04356523207064908
+    },
+    {
+      "feature": "apoe4_carrier",
+      "importance_mean": 0.018987600792054703,
+      "importance_std": 0.02533097541296979
+    }
+  ]
+}

@@ -19,19 +19,19 @@ class StorageRepository:
 
     def create_object(self, storage_object: StorageObject) -> StorageObject:
         if storage_object.id is None:
-            storage_object.id = uuid.uuid4()
+            storage_object.id = str(uuid.uuid4())
         try:
             self.session.add(storage_object)
+            self.session.flush()
             self.session.commit()
-            self.session.refresh(storage_object)
             return storage_object
         except SQLAlchemyError:
-            self._fallback_objects.append(storage_object)
-            return storage_object
+            self.session.rollback()
+            raise
 
     def get_object(self, object_id: UUID) -> StorageObject | None:
         try:
-            return self.session.get(StorageObject, object_id)
+            return self.session.get(StorageObject, str(object_id))
         except SQLAlchemyError:
             return next((item for item in self._fallback_objects if item.id == object_id), None)
 

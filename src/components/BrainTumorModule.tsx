@@ -1,6 +1,7 @@
-import React, { useState } from 'react';
-import { Brain, Sparkles, AlertTriangle, ShieldCheck, HelpCircle, Box } from 'lucide-react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { Brain, Sparkles, AlertTriangle, ShieldCheck, HelpCircle, Box, Upload, Search, SlidersHorizontal, PenSquare, Layers, FileText, EyeOff, Eye, ChevronLeft, ChevronRight } from 'lucide-react';
 import { BrainTumorPresetId, BrainTumorPreset, PatientProfile } from '../types';
+import { pythonApi } from '../api';
 import BrainModel3D from './BrainModel3D';
 
 export const TUMOR_PRESETS: Record<BrainTumorPresetId, BrainTumorPreset> = {
@@ -53,23 +54,133 @@ interface BrainTumorModuleProps {
   onChangePatient: (patient: PatientProfile) => void;
 }
 
+interface ImageStudyRecord {
+  id: string;
+  name: string;
+  source: string;
+  uploadedAt: string;
+  uploader: string;
+  pipelineVersion: string;
+  status: string;
+  sliceCount: number;
+}
+
+interface ViewerAnnotation {
+  id: string;
+  x: number;
+  y: number;
+  label: string;
+  color: string;
+}
+
 export default function BrainTumorModule({ activePresetId, onChangePreset, patient, onChangePatient }: BrainTumorModuleProps) {
-  const [showSaliency, setShowSaliency] = useState(true);
+  const [showSaliency, setShowSaliency] = useState(false);
   const [viewMode, setViewMode] = useState<'2d' | '3d'>('2d');
   const [isAnnotating, setIsAnnotating] = useState<{x: number, y: number} | null>(null);
   const [annotationText, setAnnotationText] = useState('');
+  const [studies, setStudies] = useState<ImageStudyRecord[]>([]);
+  const [selectedStudy, setSelectedStudy] = useState<ImageStudyRecord | null>(null);
+  const [selectedSlice, setSelectedSlice] = useState(0);
+  const [windowWidth, setWindowWidth] = useState(400);
+  const [windowLevel, setWindowLevel] = useState(40);
+  const [overlayMode, setOverlayMode] = useState<'none' | 'segmentation'>('none');
+  const [uploading, setUploading] = useState(false);
+  const [uploadMessage, setUploadMessage] = useState('Upload a DICOM or NIfTI study to populate the viewer.');
+  const [annotations, setAnnotations] = useState<ViewerAnnotation[]>([]);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
   
   const activePreset = TUMOR_PRESETS[activePresetId];
 
-  const handleSvgClick = (e: React.MouseEvent<SVGSVGElement>) => {
-    const rect = e.currentTarget.getBoundingClientRect();
-    const x = ((e.clientX - rect.left) / rect.width) * 280;
-    const y = ((e.clientY - rect.top) / rect.height) * 280;
+  useEffect(() => {
+    const loadStudies = async () => {
+      try {
+        const results = await pythonApi.listStorageObjects({ modality: 'mri' });
+        const mapped = (results.items || []).slice(0, 4).map((item) => ({
+          id: item.id,
+          name: item.storage_path.split('/').pop() || item.id,
+          source: item.storage_path || 'uploaded via storage API',
+          uploadedAt: item.created_at || new Date().toISOString(),
+          uploader: 'dashboard',
+          pipelineVersion: 'v0.1-stub',
+          status: item.validation_status || 'uploaded',
+          sliceCount: 64,
+        }));
+        setStudies(mapped);
+        if (!selectedStudy && mapped[0]) setSelectedStudy(mapped[0]);
+      } catch (error) {
+        console.error('Failed to load MRI studies', error);
+      }
+    };
+    void loadStudies();
+  }, []);
+
+  const handleUpload = async (event: React.ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    if (!file) return;
+    setUploading(true);
+    setUploadMessage(`Uploading ${file.name} to the storage service…`);
+    try {
+      const upload = await pythonApi.uploadStorage({
+        file,
+        dataset_id: '00000000-0000-0000-0000-000000000000',
+        version_id: '00000000-0000-0000-0000-000000000000',
+        modality: 'mri',
+        layer: 'raw',
+        file_type: file.name.toLowerCase().endsWith('.nii') || file.name.toLowerCase().endsWith('.nii.gz') ? 'nifti' : 'dicom',
+        source: 'dashboard-upload',
+        license: 'research-only',
+      });
+      const newStudy: ImageStudyRecord = {
+        id: upload.id,
+        name: file.name,
+        source: upload.storage_path || file.name,
+        uploadedAt: new Date().toISOString(),
+        uploader: 'dashboard',
+        pipelineVersion: 'v0.1-stub',
+        status: upload.validation_status || 'uploaded',
+        sliceCount: 64,
+      };
+      setStudies((prev) => [newStudy, ...prev]);
+      setSelectedStudy(newStudy);
+      setUploadMessage(`Uploaded ${file.name} and linked it to the viewer metadata.`);
+    } catch (error) {
+      console.error('Failed to upload imaging study', error);
+      setUploadMessage('Upload failed. The storage API returned an error.');
+    } finally {
+      setUploading(false);
+      event.target.value = '';
+    }
+  };
+
+  const handleViewerClick = (event: React.MouseEvent<HTMLDivElement>) => {
+    const rect = event.currentTarget.getBoundingClientRect();
+    const x = ((event.clientX - rect.left) / rect.width) * 100;
+    const y = ((event.clientY - rect.top) / rect.height) * 100;
     setIsAnnotating({ x, y });
     setAnnotationText('');
   };
 
-  // Helper to draw the simulated MRI brain scan + tumor overlay
+  const handleSaveAnnotation = () => {
+    if (!isAnnotating || !annotationText.trim()) return;
+    const next = {
+      id: `${Date.now()}`,
+      x: isAnnotating.x,
+      y: isAnnotating.y,
+      label: annotationText.trim(),
+      color: '#38bdf8',
+    };
+    setAnnotations((prev) => [...prev, next]);
+    setIsAnnotating(null);
+    setAnnotationText('');
+  };
+
+  const activePresetLabel = useMemo(() => {
+    if (activePresetId === 'none') return 'No model connected';
+    return `${activePreset.name} — no model endpoint connected`;
+  }, [activePreset, activePresetId]);
+
+  const sliceLabel = selectedStudy ? `${selectedStudy.name} • slice ${selectedSlice + 1}/${Math.max(selectedStudy.sliceCount, 1)}` : 'No study loaded';
+
   return (
     <div className="bg-slate-950/80 border border-slate-800/90 rounded-2xl p-6 shadow-2xl flex flex-col h-full relative overflow-hidden backdrop-blur-md" id="brain-tumor-detection-module">
       {/* Header */}
@@ -97,215 +208,135 @@ export default function BrainTumorModule({ activePresetId, onChangePreset, patie
             <span className="text-rose-400 font-bold uppercase">{activePreset.name}</span>
           </div>
 
-          {/* MRI Interactive Canvas */}
-          <div className="relative aspect-square max-w-[340px] mx-auto w-full bg-slate-900 rounded-lg border border-slate-800 flex items-center justify-center overflow-hidden">
+          {/* MRI Viewer */}
+          <div className="relative aspect-square max-w-[340px] mx-auto w-full bg-slate-900 rounded-lg border border-slate-800 overflow-hidden">
             {viewMode === '2d' ? (
               <>
-                {/* Base Simulated Brain SVG */}
-                <svg viewBox="0 0 280 280" className="w-full h-full select-none cursor-crosshair" onClick={handleSvgClick}>
-              <defs>
-                {/* Saliency Gradient */}
-                <radialGradient id="saliencyGrad" cx="50%" cy="50%" r="50%">
-                  <stop offset="0%" stopColor="#f43f5e" stopOpacity="0.8" />
-                  <stop offset="40%" stopColor="#ef4444" stopOpacity="0.5" />
-                  <stop offset="70%" stopColor="#eab308" stopOpacity="0.25" />
-                  <stop offset="100%" stopColor="#10b981" stopOpacity="0" />
-                </radialGradient>
-                {/* Tumor Heatmap Gradient */}
-                <radialGradient id="tumorGrad" cx="50%" cy="50%" r="50%">
-                  <stop offset="0%" stopColor="#e11d48" stopOpacity="0.9" />
-                  <stop offset="50%" stopColor="#f43f5e" stopOpacity="0.6" />
-                  <stop offset="85%" stopColor="#fda4af" stopOpacity="0.2" />
-                  <stop offset="100%" stopColor="#fda4af" stopOpacity="0" />
-                </radialGradient>
-                {/* Brain tissue pattern */}
-                <radialGradient id="brainTissue" cx="50%" cy="50%" r="50%">
-                  <stop offset="0%" stopColor="#334155" stopOpacity="0.5" />
-                  <stop offset="65%" stopColor="#1e293b" stopOpacity="0.8" />
-                  <stop offset="90%" stopColor="#0f172a" stopOpacity="0.95" />
-                  <stop offset="100%" stopColor="#020617" stopOpacity="1" />
-                </radialGradient>
-              </defs>
-
-              {/* Grid background */}
-              <g stroke="#1e293b" strokeWidth="0.5" opacity="0.3">
-                {Array.from({ length: 14 }).map((_, i) => (
-                  <line key={`v-${i}`} x1={i * 20} y1="0" x2={i * 20} y2="280" />
-                ))}
-                {Array.from({ length: 14 }).map((_, i) => (
-                  <line key={`h-${i}`} x1="0" y1={i * 20} x2="280" y2={i * 20} />
-                ))}
-              </g>
-
-              {/* Main Outer Skull */}
-              <ellipse cx="140" cy="140" rx="100" ry="115" fill="url(#brainTissue)" stroke="#475569" strokeWidth="3" />
-
-              {/* Inner Brain Cortex Structures (Simulated Gyri / Sulci patterns) */}
-              <path d="M 140 25 C 100 25, 60 50, 60 140 C 60 210, 90 245, 140 245 C 190 245, 220 210, 220 140 C 220 50, 180 25, 140 25 Z" 
-                    fill="none" stroke="#334155" strokeWidth="2" strokeDasharray="3 3" />
-
-              {/* Internal brain structures (ventricles) */}
-              <path d="M 125 110 Q 110 130 125 160 Q 135 140 125 110 Z" fill="#020617" stroke="#475569" strokeWidth="1" />
-              <path d="M 155 110 Q 170 130 155 160 Q 145 140 155 110 Z" fill="#020617" stroke="#475569" strokeWidth="1" />
-
-              {/* Corpus Callosum */}
-              <path d="M 115 135 Q 140 120 165 135 Q 140 145 115 135 Z" fill="none" stroke="#64748b" strokeWidth="2" />
-
-              {/* Active Tumor Segment Overlay */}
-              {activePresetId !== 'none' && (
-                <g>
-                  {/* Tumor glow */}
-                  <circle 
-                    cx={activePreset.coordinates.x} 
-                    cy={activePreset.coordinates.y} 
-                    r={activePreset.coordinates.radius * 1.4} 
-                    fill="url(#tumorGrad)" 
-                    className="animate-pulse"
-                  />
-                  {/* Tumor Core Contour */}
-                  <circle 
-                    cx={activePreset.coordinates.x} 
-                    cy={activePreset.coordinates.y} 
-                    r={activePreset.coordinates.radius} 
-                    fill="#be123c" 
-                    fillOpacity="0.4"
-                    stroke="#f43f5e" 
-                    strokeWidth="2" 
-                  />
-                  {/* Crosshairs targeting */}
-                  <g stroke="#f43f5e" strokeWidth="0.75" opacity="0.8">
-                    <line x1={activePreset.coordinates.x - activePreset.coordinates.radius - 15} y1={activePreset.coordinates.y} x2={activePreset.coordinates.x + activePreset.coordinates.radius + 15} y2={activePreset.coordinates.y} />
-                    <line x1={activePreset.coordinates.x} y1={activePreset.coordinates.y - activePreset.coordinates.radius - 15} x2={activePreset.coordinates.x} y2={activePreset.coordinates.y + activePreset.coordinates.radius + 15} />
-                    {/* Bounding Box corners */}
-                    <path d={`M ${activePreset.coordinates.x - activePreset.coordinates.radius - 5} ${activePreset.coordinates.y - activePreset.coordinates.radius - 5} L ${activePreset.coordinates.x - activePreset.coordinates.radius + 5} ${activePreset.coordinates.y - activePreset.coordinates.radius - 5} L ${activePreset.coordinates.x - activePreset.coordinates.radius - 5} ${activePreset.coordinates.y - activePreset.coordinates.radius + 5}`} fill="none" strokeWidth="1.5" />
-                    <path d={`M ${activePreset.coordinates.x + activePreset.coordinates.radius + 5} ${activePreset.coordinates.y - activePreset.coordinates.radius - 5} L ${activePreset.coordinates.x + activePreset.coordinates.radius - 5} ${activePreset.coordinates.y - activePreset.coordinates.radius - 5} L ${activePreset.coordinates.x + activePreset.coordinates.radius + 5} ${activePreset.coordinates.y - activePreset.coordinates.radius + 5}`} fill="none" strokeWidth="1.5" />
-                    <path d={`M ${activePreset.coordinates.x - activePreset.coordinates.radius - 5} ${activePreset.coordinates.y + activePreset.coordinates.radius + 5} L ${activePreset.coordinates.x - activePreset.coordinates.radius + 5} ${activePreset.coordinates.y + activePreset.coordinates.radius + 5} L ${activePreset.coordinates.x - activePreset.coordinates.radius - 5} ${activePreset.coordinates.y + activePreset.coordinates.radius - 5}`} fill="none" strokeWidth="1.5" />
-                    <path d={`M ${activePreset.coordinates.x + activePreset.coordinates.radius + 5} ${activePreset.coordinates.y + activePreset.coordinates.radius + 5} L ${activePreset.coordinates.x + activePreset.coordinates.radius - 5} ${activePreset.coordinates.y + activePreset.coordinates.radius + 5} L ${activePreset.coordinates.x + activePreset.coordinates.radius + 5} ${activePreset.coordinates.y + activePreset.coordinates.radius - 5}`} fill="none" strokeWidth="1.5" />
-                  </g>
-                </g>
-              )}
-
-              {/* Explainable AI Saliency Map Overlay (Grad-CAM Simulation) */}
-              {showSaliency && activePresetId !== 'none' && (
-                <g opacity="0.45">
-                  <circle cx={activePreset.coordinates.x} cy={activePreset.coordinates.y} r={activePreset.coordinates.radius * 2.2} fill="url(#saliencyGrad)" />
-                </g>
-              )}
-
-              {/* Saved Annotations */}
-              {patient.mriAnnotations?.map(ann => (
-                <g key={ann.id} transform={`translate(${ann.x}, ${ann.y})`}>
-                  <circle r="4" fill={ann.color} />
-                  <rect x="8" y="-7" width={ann.text.length * 5.5 + 4} height="14" fill="#0f172a" rx="2" fillOpacity="0.8" />
-                  <text x="10" y="3" fontSize="9" fill="white" fontFamily="monospace">{ann.text}</text>
-                </g>
-              ))}
-              
-              {/* Active Annotation Draft */}
-              {isAnnotating && (
-                <g transform={`translate(${isAnnotating.x}, ${isAnnotating.y})`}>
-                  <circle r="4" fill="#3b82f6" className="animate-ping" />
-                  <circle r="4" fill="#3b82f6" />
-                </g>
-              )}
-            </svg>
-
-            {/* Annotation Input Overlay */}
-            {isAnnotating && (
-              <div 
-                className="absolute bg-slate-900 border border-slate-700 p-2 rounded shadow-xl z-20 w-40"
-                style={{
-                  left: `${(isAnnotating.x / 280) * 100}%`,
-                  top: `${(isAnnotating.y / 280) * 100}%`,
-                  transform: 'translate(10px, 10px)'
-                }}
-                onClick={(e) => e.stopPropagation()}
-              >
-                <input 
-                  type="text" 
-                  autoFocus
-                  placeholder="Note..."
-                  className="w-full bg-slate-950 border border-slate-800 rounded p-1 text-[10px] text-white mb-1.5 focus:outline-none focus:border-blue-500"
-                  value={annotationText}
-                  onChange={e => setAnnotationText(e.target.value)}
-                  onKeyDown={e => {
-                    if (e.key === 'Enter' && annotationText.trim()) {
-                      const newAnn = {
-                        id: Date.now().toString(),
-                        x: isAnnotating.x,
-                        y: isAnnotating.y,
-                        text: annotationText.trim(),
-                        color: '#3b82f6'
-                      };
-                      onChangePatient({
-                        ...patient,
-                        mriAnnotations: [...(patient.mriAnnotations || []), newAnn]
-                      });
-                      setIsAnnotating(null);
-                    }
-                    if (e.key === 'Escape') {
-                      setIsAnnotating(null);
-                    }
+                <div
+                  className="absolute inset-0 cursor-crosshair"
+                  onClick={handleViewerClick}
+                  style={{
+                    background: `linear-gradient(135deg, rgba(15,23,42,1), rgba(51,65,85,0.95))`,
                   }}
-                />
-                <div className="flex gap-1">
-                  <button onClick={() => setIsAnnotating(null)} className="flex-1 text-[9px] bg-slate-800 text-slate-300 rounded py-0.5 hover:bg-slate-700">Cancel</button>
-                  <button onClick={() => {
-                    if (!annotationText.trim()) return;
-                    const newAnn = {
-                      id: Date.now().toString(),
-                      x: isAnnotating.x,
-                      y: isAnnotating.y,
-                      text: annotationText.trim(),
-                      color: '#3b82f6'
-                    };
-                    onChangePatient({
-                      ...patient,
-                      mriAnnotations: [...(patient.mriAnnotations || []), newAnn]
-                    });
-                    setIsAnnotating(null);
-                  }} className="flex-1 text-[9px] bg-blue-600 text-white rounded py-0.5 hover:bg-blue-500">Save</button>
+                >
+                  <div className="absolute inset-0 flex items-center justify-center text-center px-6">
+                    <div className="rounded-xl border border-slate-700 bg-slate-950/70 px-4 py-5 shadow-lg max-w-sm">
+                      <div className="flex items-center justify-center gap-2 text-slate-200 mb-2">
+                        <FileText className="w-4 h-4 text-amber-400" />
+                        <span className="text-[11px] font-semibold uppercase tracking-wider">Research imaging viewer</span>
+                      </div>
+                      <p className="text-[11px] leading-relaxed text-slate-400">
+                        Upload a DICOM or NIfTI study to enable slice browsing, window/level, overlay toggles, and annotations. This screen is marked Research Use Only until clinical safety controls are added.
+                      </p>
+                      <p className="mt-2 text-[10px] text-amber-300 font-mono">{uploadMessage}</p>
+                    </div>
+                  </div>
+                  {selectedStudy && (
+                    <div className="absolute inset-0 flex items-center justify-center">
+                      <div className="w-full h-full border border-slate-800/80 rounded-lg" style={{
+                        backgroundImage: 'linear-gradient(45deg, rgba(30,41,59,0.95) 25%, transparent 25%), linear-gradient(-45deg, rgba(30,41,59,0.95) 25%, transparent 25%), linear-gradient(45deg, transparent 75%, rgba(30,41,59,0.95) 75%), linear-gradient(-45deg, transparent 75%, rgba(30,41,59,0.95) 75%)',
+                        backgroundSize: '24px 24px',
+                        backgroundPosition: '0 0, 0 12px, 12px -12px, -12px 0px',
+                      }} />
+                    </div>
+                  )}
+                  {showSaliency && overlayMode === 'segmentation' && activePresetId !== 'none' && (
+                    <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
+                      <div className="w-2/3 h-2/3 rounded-full border-4 border-rose-400/70 shadow-[0_0_40px_rgba(248,113,113,0.35)]" />
+                    </div>
+                  )}
+                  {isAnnotating && (
+                    <div className="absolute rounded-full border border-sky-400/70 w-4 h-4" style={{ left: `${isAnnotating.x}%`, top: `${isAnnotating.y}%`, transform: 'translate(-50%, -50%)' }} />
+                  )}
+                  {annotations.map((ann) => (
+                    <div key={ann.id} className="absolute text-[10px] text-slate-100 px-2 py-1 rounded border" style={{ left: `${ann.x}%`, top: `${ann.y}%`, transform: 'translate(-50%, -50%)', backgroundColor: `${ann.color}22`, borderColor: ann.color }}>
+                      {ann.label}
+                    </div>
+                  ))}
                 </div>
-              </div>
-            )}
-
-            {/* Scale Bar */}
-            <div className="absolute bottom-2 left-2 flex flex-col text-[10px] font-mono text-slate-400 bg-slate-950/80 px-2 py-1 rounded">
-              <div className="w-10 border-b border-slate-300 mb-0.5"></div>
-              <span>20 mm</span>
-            </div>
+                {isAnnotating && (
+                  <div className="absolute left-3 top-3 z-20 w-48 rounded-lg border border-slate-700 bg-slate-950/90 p-2 shadow-xl">
+                    <input
+                      autoFocus
+                      type="text"
+                      value={annotationText}
+                      onChange={(event) => setAnnotationText(event.target.value)}
+                      onKeyDown={(event) => {
+                        if (event.key === 'Enter') handleSaveAnnotation();
+                        if (event.key === 'Escape') {
+                          setIsAnnotating(null);
+                          setAnnotationText('');
+                        }
+                      }}
+                      placeholder="Annotation"
+                      className="w-full rounded border border-slate-700 bg-slate-900 px-2 py-1 text-[10px] text-slate-100 focus:border-sky-500"
+                    />
+                    <div className="mt-2 flex gap-2">
+                      <button onClick={() => setIsAnnotating(null)} className="flex-1 rounded bg-slate-800 px-2 py-1 text-[10px] text-slate-300">Cancel</button>
+                      <button onClick={handleSaveAnnotation} className="flex-1 rounded bg-sky-600 px-2 py-1 text-[10px] text-white">Save</button>
+                    </div>
+                  </div>
+                )}
               </>
             ) : (
               <BrainModel3D tumorPreset={activePresetId} tumorCoords={activePreset.coordinates} />
             )}
           </div>
 
-          {/* Saliency & MRI Display Controls */}
-          <div className="flex items-center justify-between mt-3 gap-2">
-            <button 
-              onClick={() => setViewMode(viewMode === '2d' ? '3d' : '2d')}
-              className={`flex-1 text-center py-1.5 px-3 rounded text-xs font-mono transition-colors border ${
-                viewMode === '3d' 
-                  ? 'bg-blue-500/10 border-blue-500/30 text-blue-300 hover:bg-blue-500/20' 
-                  : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-slate-300 hover:bg-slate-800'
-              }`}
-            >
-              <Box className="w-3.5 h-3.5 inline mr-1.5" />
-              {viewMode === '3d' ? 'Switch to 2D Slice' : 'Switch to 3D Model'}
-            </button>
-            <button 
-              onClick={() => setShowSaliency(!showSaliency)}
-              disabled={viewMode === '3d'}
-              className={`flex-1 text-center py-1.5 px-3 rounded text-xs font-mono transition-colors border ${
-                viewMode === '3d' ? 'opacity-50 cursor-not-allowed bg-slate-900 border-slate-800 text-slate-600' :
-                showSaliency 
-                  ? 'bg-amber-500/10 border-amber-500/30 text-amber-300 hover:bg-amber-500/20' 
-                  : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-slate-300 hover:bg-slate-800'
-              }`}
-            >
-              <Sparkles className="w-3.5 h-3.5 inline mr-1.5" />
-              {showSaliency ? 'Hide Saliency Map' : 'Show Saliency Map (XAI)'}
-            </button>
+          {/* Image controls */}
+          <div className="mt-3 space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <button
+                onClick={() => setViewMode(viewMode === '2d' ? '3d' : '2d')}
+                className={`flex-1 text-center py-1.5 px-3 rounded text-xs font-mono transition-colors border ${
+                  viewMode === '3d'
+                    ? 'bg-blue-500/10 border-blue-500/30 text-blue-300 hover:bg-blue-500/20'
+                    : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-slate-300 hover:bg-slate-800'
+                }`}
+              >
+                <Box className="w-3.5 h-3.5 inline mr-1.5" />
+                {viewMode === '3d' ? 'Switch to 2D Slice' : 'Switch to 3D Model'}
+              </button>
+              <button
+                onClick={() => fileInputRef.current?.click()}
+                className="flex-1 text-center py-1.5 px-3 rounded text-xs font-mono transition-colors border bg-slate-900 border-slate-800 text-slate-300 hover:bg-slate-800"
+              >
+                <Upload className="w-3.5 h-3.5 inline mr-1.5" />
+                {uploading ? 'Uploading…' : 'Upload Study'}
+              </button>
+              <input ref={fileInputRef} type="file" accept=".dcm,.dicom,.nii,.nii.gz,.nrrd,.mha,.mhd" className="hidden" onChange={handleUpload} />
+            </div>
+            <div className="flex items-center gap-2">
+              <button onClick={() => setSelectedSlice((prev) => Math.max(0, prev - 1))} className="rounded border border-slate-700 bg-slate-900 px-2 py-1 text-slate-300"><ChevronLeft className="w-3.5 h-3.5" /></button>
+              <div className="flex-1 rounded border border-slate-800 bg-slate-950 px-3 py-2 text-[10px] font-mono text-slate-400">
+                {sliceLabel}
+              </div>
+              <button onClick={() => setSelectedSlice((prev) => prev + 1)} className="rounded border border-slate-700 bg-slate-900 px-2 py-1 text-slate-300"><ChevronRight className="w-3.5 h-3.5" /></button>
+            </div>
+            <div className="grid grid-cols-2 gap-2 text-[10px] font-mono text-slate-400">
+              <label className="rounded border border-slate-800 bg-slate-950 p-2">
+                <div className="mb-1 flex items-center gap-1"><SlidersHorizontal className="w-3 h-3" /> Window/Level</div>
+                <input type="range" min="50" max="800" value={windowWidth} onChange={(event) => setWindowWidth(Number(event.target.value))} className="w-full accent-sky-500" />
+                <div className="mt-1 text-[9px]">W {windowWidth}</div>
+                <input type="range" min="-100" max="200" value={windowLevel} onChange={(event) => setWindowLevel(Number(event.target.value))} className="w-full accent-sky-500" />
+                <div className="mt-1 text-[9px]">L {windowLevel}</div>
+              </label>
+              <label className="rounded border border-slate-800 bg-slate-950 p-2">
+                <div className="mb-1 flex items-center gap-1"><Layers className="w-3 h-3" /> Overlay</div>
+                <select value={overlayMode} onChange={(event) => setOverlayMode(event.target.value as 'none' | 'segmentation')} className="w-full rounded border border-slate-700 bg-slate-900 px-2 py-1 text-slate-100">
+                  <option value="none">None</option>
+                  <option value="segmentation">Segmentation (stub)</option>
+                </select>
+              </label>
+            </div>
+            <div className="flex items-center justify-between gap-2">
+              <button onClick={() => setShowSaliency((prev) => !prev)} className={`flex-1 rounded border px-3 py-2 text-[10px] font-semibold ${showSaliency ? 'border-amber-500/30 bg-amber-500/10 text-amber-300' : 'border-slate-700 bg-slate-900 text-slate-300'}`}>
+                <Sparkles className="mr-1 inline w-3.5 h-3.5" />{showSaliency ? 'Hide overlay' : 'Show overlay'}
+              </button>
+              <button onClick={() => setIsAnnotating({ x: 50, y: 50 })} className="flex-1 rounded border border-slate-700 bg-slate-900 px-3 py-2 text-[10px] font-semibold text-slate-300">
+                <PenSquare className="mr-1 inline w-3.5 h-3.5" />Annotate
+              </button>
+            </div>
           </div>
         </div>
 
@@ -369,8 +400,18 @@ export default function BrainTumorModule({ activePresetId, onChangePreset, patie
           <div className="flex items-start p-3 bg-rose-500/5 border border-rose-500/10 rounded-lg text-[10px] font-mono text-rose-300/80 leading-relaxed uppercase">
             <AlertTriangle className="w-3.5 h-3.5 mr-2 text-rose-400 flex-shrink-0 mt-0.5" />
             <span>
-              <strong>Clinical Support Note:</strong> Neural segmentation output. Confirm findings with fMRI/PET sequences & neuro-radiologist report.
+              <strong>Research Use Only:</strong> No model endpoint is connected. Segmentation overlays are non-diagnostic placeholders until Task 7 clinical safety controls are implemented.
             </span>
+          </div>
+          <div className="rounded-xl border border-slate-800 bg-slate-900/40 p-3 text-[10px] text-slate-400 font-mono">
+            <div className="mb-2 flex items-center gap-2 text-slate-300"><ShieldCheck className="w-3.5 h-3.5" /> Provenance</div>
+            <div className="space-y-1">
+              <div>Study: {selectedStudy?.name || 'No study loaded'}</div>
+              <div>Source: {selectedStudy?.source || 'No source recorded'}</div>
+              <div>Uploaded: {selectedStudy ? new Date(selectedStudy.uploadedAt).toLocaleString() : '—'}</div>
+              <div>Uploader: {selectedStudy?.uploader || '—'}</div>
+              <div>Pipeline: {selectedStudy?.pipelineVersion || '—'}</div>
+            </div>
           </div>
         </div>
       </div>

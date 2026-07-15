@@ -18,15 +18,18 @@ import {
   Sparkles,
   ListFilter
 } from 'lucide-react';
-import { PatientProfile, ChatMessage, NeurodegenerativeRiskInputs } from '../types';
+import { PatientProfile, ChatMessage, NeurodegenerativeRiskInputs, SessionContext } from '../types';
 
 interface WorkspaceModuleProps {
   patient: PatientProfile;
   onChangePatient: (patient: PatientProfile) => void;
   neurodegenerativeInputs: NeurodegenerativeRiskInputs;
   onChangeNeurodegenerativeInputs: (inputs: NeurodegenerativeRiskInputs) => void;
-  currentSessionContext: any;
+  currentSessionContext: SessionContext;
 }
+
+type PatientGender = PatientProfile['gender'];
+type PatientHandedness = PatientProfile['handedness'];
 
 // Beautiful patient clinical presets for quick user simulation
 const CLINICAL_PRESETS = [
@@ -242,13 +245,14 @@ How can I assist you with clinical evaluation, differential diagnosis, or therap
         timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
       };
       setMessages(prev => [...prev, assistantMsg]);
-    } catch (error: any) {
+    } catch (error: unknown) {
+      const msg = error instanceof Error ? error.message : 'Failed to communicate with AI model. Please verify your Gemini API key.';
       setMessages(prev => [
         ...prev,
         {
           id: (Date.now() + 1).toString(),
           sender: 'assistant',
-          text: `⚠️ **NeuroVerse Error**: ${error.message || 'Failed to communicate with AI model. Please verify your Gemini API key.'}`,
+          text: `⚠️ **NeuroVerse Error**: ${msg}`,
           timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
         }
       ]);
@@ -300,9 +304,10 @@ How can I assist you with clinical evaluation, differential diagnosis, or therap
 
       const data = await response.json();
       setReport(data.report);
-    } catch (error: any) {
+    } catch (error: unknown) {
       clearInterval(interval);
-      setReport(`### ⚠️ Generation Failed\n\n${error.message || 'An error occurred during report generation. Make sure the server has a valid Gemini API Key.'}`);
+      const msg = error instanceof Error ? error.message : 'An error occurred during report generation. Make sure the server has a valid Gemini API Key.';
+      setReport(`### ⚠️ Generation Failed\n\n${msg}`);
     } finally {
       setIsReportLoading(false);
     }
@@ -547,7 +552,7 @@ How can I assist you with clinical evaluation, differential diagnosis, or therap
                   <label className="text-slate-500 text-[9px]">GENDER</label>
                   <select 
                     value={patient.gender} 
-                    onChange={(e) => onChangePatient({ ...patient, gender: e.target.value as any })}
+                    onChange={(e) => onChangePatient({ ...patient, gender: e.target.value as PatientGender })}
                     className="bg-slate-900 border border-slate-800 rounded px-2 py-1 text-slate-200 focus:outline-none w-full cursor-pointer text-[10px]"
                   >
                     <option value="Male">Male</option>
@@ -560,7 +565,7 @@ How can I assist you with clinical evaluation, differential diagnosis, or therap
                   <label className="text-slate-500 text-[9px]">HANDEDNESS</label>
                   <select 
                     value={patient.handedness} 
-                    onChange={(e) => onChangePatient({ ...patient, handedness: e.target.value as any })}
+                    onChange={(e) => onChangePatient({ ...patient, handedness: e.target.value as PatientHandedness })}
                     className="bg-slate-900 border border-slate-800 rounded px-2 py-1 text-slate-200 focus:outline-none w-full cursor-pointer text-[10px]"
                   >
                     <option value="Right">Right</option>

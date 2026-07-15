@@ -9,3 +9,25 @@ coverage/
 .venv/
 .venv311/
 .pytest_cache/
+
+# Python
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+.pytest-tmp/
+
+# Databases
+*.db
+*.sqlite3
+
+# Local storage
+ingestion_storage/
+dataset_platform/ingestion_storage/
+
+# Temporary and script files
+check_cryptography.py
+_check_import.py
+temp_install.cmd
+temp_repro.py
+debug_ingestion.py

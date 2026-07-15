@@ -1,0 +1,6 @@
+reorient: true
+bias_correction: true
+intensity_normalization: true
+resample: true
+skull_stripping: false
+qc: true

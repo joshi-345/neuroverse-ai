@@ -1,0 +1,116 @@
+{
+  "roc_auc": 0.7476851851851851,
+  "pr_auc": 0.5939182095602469,
+  "precision": 0.3333333333333333,
+  "recall": 0.75,
+  "f1": 0.46153846153846156,
+  "threshold": 0.2,
+  "confusion_matrix": [
+    [
+      18,
+      18
+    ],
+    [
+      3,
+      9
+    ]
+  ],
+  "calibration_curve": {
+    "observed": [
+      0.0,
+      0.4,
+      0.0,
+      0.0,
+      0.2857142857142857,
+      0.0,
+      0.4,
+      0.0,
+      0.5,
+      0.8
+    ],
+    "predicted": [
+      0.09213458622495334,
+      0.13712880313396453,
+      0.1492096409201622,
+      0.1567920744419098,
+      0.22267653048038483,
+      0.27397170662879944,
+      0.2953697443008423,
+      0.3597201704978943,
+      0.39568790793418884,
+      0.4691955864429474
+    ]
+  },
+  "model": "gradient_boosting",
+  "training_seconds": 0.07590469997376204,
+  "timestamp": "2026-07-14T14:33:24.734831+00:00",
+  "config": {
+    "n_estimators": 150,
+    "learning_rate": 0.05,
+    "max_depth": 3,
+    "min_child_weight": 10,
+    "subsample": 0.8,
+    "colsample_bytree": 0.8,
+    "eval_metric": "logloss",
+    "tree_method": "hist",
+    "n_jobs": 1
+  },
+  "validation_policy": {
+    "allowed_nulls": {
+      "moca_score": {
+        "strategy": "median",
+        "reason": "May be unavailable at a research encounter"
+      }
+    },
+    "feature_ranges": {
+      "age": {
+        "min": 18,
+        "max": 100
+      },
+      "moca_score": {
+        "min": 0,
+        "max": 30
+      },
+      "hippocampal_volume": {
+        "min": 1.0,
+        "max": 12.0
+      },
+      "apoe4_carrier": {
+        "allowed_values": [
+          "yes",
+          "no"
+        ]
+      }
+    },
+    "entity_stratification_rule": "ever_positive",
+    "class_balance_tolerance": 0.05
+  },
+  "split_class_balance": {
+    "overall": 0.25,
+    "train": 0.25,
+    "validation": 0.25,
+    "test": 0.25
+  },
+  "feature_importance": [
+    {
+      "feature": "hippocampal_volume",
+      "importance_mean": 0.28297628745337233,
+      "importance_std": 0.06366062878560542
+    },
+    {
+      "feature": "age",
+      "importance_mean": 0.13321562644816756,
+      "importance_std": 0.05636201278975634
+    },
+    {
+      "feature": "moca_score",
+      "importance_mean": 0.0796952319551333,
+      "importance_std": 0.027386654153041295
+    },
+    {
+      "feature": "apoe4_carrier",
+      "importance_mean": -0.00487175889922622,
+      "importance_std": 0.02182187581993914
+    }
+  ]
+}

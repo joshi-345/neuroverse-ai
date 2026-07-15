@@ -19,6 +19,7 @@ from dataset_platform.services.dataset_service import DatasetService
 from dataset_platform.validators.dataset_validator import DatasetValidator
 
 router = APIRouter()
+versions_router = APIRouter()
 
 
 def get_db() -> Session:
@@ -77,11 +78,13 @@ async def create_version(dataset_id: UUID, payload: DatasetVersionCreate, servic
 
 
 @router.get("/versions/{version_id}", response_model=DatasetVersionOut)
+@versions_router.get("/{version_id}", response_model=DatasetVersionOut)
 async def get_version(version_id: UUID, service: DatasetService = Depends(get_service)) -> DatasetVersionOut:
     return service.get_version(version_id)
 
 
 @router.get("/versions/{version_id}/manifest", response_model=dict[str, object])
+@versions_router.get("/{version_id}/manifest", response_model=dict[str, object])
 async def get_version_manifest(version_id: UUID, service: DatasetService = Depends(get_service)) -> dict[str, object]:
     entries = service.get_version_manifest(version_id)
     return {"version_id": str(version_id), "files": [entry.__dict__ for entry in entries]}
@@ -98,20 +101,24 @@ async def get_provenance(dataset_id: UUID, service: DatasetService = Depends(get
 
 
 @router.get("/versions/{version_id}/compare/{other_version}")
+@versions_router.get("/{version_id}/compare/{other_version}")
 async def compare_versions(version_id: UUID, other_version: UUID, service: DatasetService = Depends(get_service)) -> dict[str, object]:
     return service.compare_versions(version_id, other_version)
 
 
 @router.get("/versions/{version_id}/history")
+@versions_router.get("/{version_id}/history")
 async def get_history(version_id: UUID, service: DatasetService = Depends(get_service)) -> dict[str, object]:
     return service.get_history(version_id)
 
 
 @router.post("/versions/{version_id}/publish", response_model=DatasetVersionOut)
+@versions_router.post("/{version_id}/publish", response_model=DatasetVersionOut)
 async def publish_version(version_id: UUID, service: DatasetService = Depends(get_service)) -> DatasetVersionOut:
     return service.publish_version(version_id)
 
 
 @router.post("/versions/{version_id}/archive", response_model=DatasetVersionOut)
+@versions_router.post("/{version_id}/archive", response_model=DatasetVersionOut)
 async def archive_version(version_id: UUID, service: DatasetService = Depends(get_service)) -> DatasetVersionOut:
     return service.archive_version(version_id)
