@@ -1,6 +1,8 @@
 import React, { useState, useEffect } from 'react';
-import { Compass, HelpCircle, ShieldCheck, RefreshCw } from 'lucide-react';
+import { Compass, RefreshCw } from 'lucide-react';
 import { BciImageryType, BciState } from '../types';
+import ModulePanel from './ui/ModulePanel';
+import ModuleHeader from './ui/ModuleHeader';
 
 export default function BciModule() {
   const [bci, setBci] = useState<BciState>({
@@ -85,23 +87,15 @@ export default function BciModule() {
   }, [isAutoLoop, targetPos, bci.cursorPosition]);
 
   return (
-    <div className="bg-slate-950/80 border border-slate-800/90 rounded-2xl p-6 shadow-2xl flex flex-col h-full relative overflow-hidden backdrop-blur-md" id="bci-simulation-module">
-      {/* Header */}
-      <div className="flex items-center justify-between border-b border-slate-800/80 pb-4 mb-4">
-        <div className="flex items-center space-x-3">
-          <div className="p-2 bg-indigo-500/10 rounded-lg text-indigo-400 border border-indigo-500/20">
-            <Compass className="w-6 h-6 animate-spin" style={{ animationDuration: '6s' }} />
-          </div>
-          <div>
-            <h2 className="text-lg font-bold tracking-tight font-display text-slate-100 uppercase">Brain-Computer Interface</h2>
-            <p className="text-[10px] text-slate-400 font-mono">MODULE 05: MOTOR IMAGERY VIRTUAL TARGETING</p>
-          </div>
-        </div>
-        <div className="flex items-center bg-slate-900/80 px-3 py-1.5 rounded text-[10px] font-mono border border-slate-800 text-slate-300 tracking-wider">
-          <span className="w-2 h-2 rounded-full bg-indigo-500 mr-2 animate-pulse"></span>
-          CSP_DECODER_READY
-        </div>
-      </div>
+    <ModulePanel id="bci-simulation-module">
+      <ModuleHeader
+        icon={<Compass className="w-6 h-6 animate-spin" style={{ animationDuration: '6s' }} />}
+        iconAccent="indigo"
+        title="Brain-Computer Interface"
+        subtitle="MODULE 05: MOTOR IMAGERY VIRTUAL TARGETING"
+        statusLabel="CSP_DECODER_READY"
+        statusDotColor="indigo"
+      />
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 flex-1">
         {/* Left column: Joystick arena */}
@@ -225,6 +219,6 @@ export default function BciModule() {
           </div>
         </div>
       </div>
-    </div>
+    </ModulePanel>
   );
 }

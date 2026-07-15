@@ -19,6 +19,9 @@ import {
   ListFilter
 } from 'lucide-react';
 import { PatientProfile, ChatMessage, NeurodegenerativeRiskInputs } from '../types';
+import ModulePanel from './ui/ModulePanel';
+import ModuleHeader from './ui/ModuleHeader';
+import { postJson } from '../lib/api';
 
 interface WorkspaceModuleProps {
   patient: PatientProfile;
@@ -217,24 +220,18 @@ How can I assist you with clinical evaluation, differential diagnosis, or therap
     setIsChatLoading(true);
 
     try {
-      const response = await fetch('/api/chat', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
+      const data = await postJson<{ text: string }>(
+        '/api/chat',
+        {
           message: prompt,
           context: {
             ...currentSessionContext,
             patient,
             neurodegenerativeInputs
           }
-        })
-      });
-
-      if (!response.ok) {
-        throw new Error('Neural network timeout. Ensure your API Key is set in Settings > Secrets.');
-      }
-
-      const data = await response.json();
+        },
+        'Neural network timeout. Ensure your API Key is set in Settings > Secrets.'
+      );
       const assistantMsg: ChatMessage = {
         id: (Date.now() + 1).toString(),
         sender: 'assistant',
@@ -280,25 +277,19 @@ How can I assist you with clinical evaluation, differential diagnosis, or therap
     }, 1200);
 
     try {
-      const response = await fetch('/api/generate-report', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ 
+      const data = await postJson<{ report: string }>(
+        '/api/generate-report',
+        {
           sessionData: {
             ...currentSessionContext,
             patient,
             neurodegenerativeInputs
           }
-        })
-      });
+        },
+        'Connection failed. Please verify that process.env.GEMINI_API_KEY is active in Settings > Secrets.'
+      );
 
       clearInterval(interval);
-
-      if (!response.ok) {
-        throw new Error('Connection failed. Please verify that process.env.GEMINI_API_KEY is active in Settings > Secrets.');
-      }
-
-      const data = await response.json();
       setReport(data.report);
     } catch (error: any) {
       clearInterval(interval);
@@ -403,26 +394,16 @@ How can I assist you with clinical evaluation, differential diagnosis, or therap
   };
 
   return (
-    <div className="bg-slate-950/80 border border-slate-800/90 rounded-2xl p-6 shadow-2xl flex flex-col h-full relative overflow-hidden backdrop-blur-md" id="clinical-research-workspace">
-      
-      {/* Header / Tab Switcher */}
-      <div className="flex flex-col space-y-3.5 border-b border-slate-800/80 pb-4 mb-4">
-        <div className="flex items-center justify-between">
-          <div className="flex items-center space-x-3">
-            <div className="p-2 bg-amber-500/10 rounded-lg text-amber-400 border border-amber-500/20">
-              <Stethoscope className="w-5 h-5" />
-            </div>
-            <div>
-              <h2 className="text-lg font-bold tracking-tight font-display text-slate-100 uppercase">Active Patient Dossier & Support</h2>
-              <p className="text-[10px] text-slate-400 font-mono">BIOMETRIC EHR & MULTI-MODAL AI ENGINE</p>
-            </div>
-          </div>
-          <div className="flex items-center bg-slate-900/80 px-3 py-1.5 rounded text-[10px] font-mono border border-slate-800 text-emerald-400 tracking-wider">
-            <span className="w-2 h-2 rounded-full bg-emerald-500 mr-2 animate-pulse"></span>
-            EHR_SYNC_ACTIVE
-          </div>
-        </div>
-
+    <ModulePanel id="clinical-research-workspace">
+      <ModuleHeader
+        icon={<Stethoscope className="w-5 h-5" />}
+        iconAccent="amber"
+        title="Active Patient Dossier & Support"
+        subtitle="BIOMETRIC EHR & MULTI-MODAL AI ENGINE"
+        statusLabel="EHR_SYNC_ACTIVE"
+        statusTextClassName="text-emerald-400"
+        containerClassName="flex flex-col space-y-3.5"
+      >
         {/* Triple Tab Selector */}
         <div className="bg-slate-950 p-1 rounded-xl border border-slate-800/60 flex">
           <button
@@ -473,7 +454,7 @@ How can I assist you with clinical evaluation, differential diagnosis, or therap
             <span>Treatment Sim</span>
           </button>
         </div>
-      </div>
+      </ModuleHeader>
 
       {/* Main Tab Stage */}
       <div className="flex-1 flex flex-col justify-between min-h-[460px]">
@@ -910,6 +891,6 @@ How can I assist you with clinical evaluation, differential diagnosis, or therap
         )}
 
       </div>
-    </div>
+    </ModulePanel>
   );
 }

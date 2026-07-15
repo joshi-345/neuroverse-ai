@@ -1,6 +1,9 @@
 import React from 'react';
-import { Smile, Target, HelpCircle, Activity, Play } from 'lucide-react';
+import { Smile, Play } from 'lucide-react';
 import { StressEmotionState } from '../types';
+import ModulePanel from './ui/ModulePanel';
+import ModuleHeader from './ui/ModuleHeader';
+import { severityTextColor } from '../lib/format';
 
 export const SIMULATION_SCENARIOS = {
   resting: {
@@ -73,23 +76,14 @@ export default function StressEmotionModule({ activeScenario, onChangeScenario }
   const posY = ((1 - arousal) / 2) * 100; // Invert Y so high arousal is at the top
 
   return (
-    <div className="bg-slate-950/80 border border-slate-800/90 rounded-2xl p-6 shadow-2xl flex flex-col h-full relative overflow-hidden backdrop-blur-md" id="stress-emotion-detector-module">
-      {/* Header */}
-      <div className="flex items-center justify-between border-b border-slate-800/80 pb-4 mb-4">
-        <div className="flex items-center space-x-3">
-          <div className="p-2 bg-emerald-500/10 rounded-lg text-emerald-400 border border-emerald-500/20">
-            <Smile className="w-6 h-6" />
-          </div>
-          <div>
-            <h2 className="text-lg font-bold tracking-tight font-display text-slate-100 uppercase">Affective Analytics & Stress</h2>
-            <p className="text-[10px] text-slate-400 font-mono">MODULE 03: MENTAL STRESS & EMOTION COGNITION</p>
-          </div>
-        </div>
-        <div className="flex items-center bg-slate-900/80 px-3 py-1.5 rounded text-[10px] font-mono border border-slate-800 text-slate-300 tracking-wider">
-          <span className="w-2 h-2 rounded-full bg-emerald-500 mr-2 animate-pulse"></span>
-          GALVANIC_EEG_FUSION
-        </div>
-      </div>
+    <ModulePanel id="stress-emotion-detector-module">
+      <ModuleHeader
+        icon={<Smile className="w-6 h-6" />}
+        iconAccent="emerald"
+        title="Affective Analytics & Stress"
+        subtitle="MODULE 03: MENTAL STRESS & EMOTION COGNITION"
+        statusLabel="GALVANIC_EEG_FUSION"
+      />
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 flex-1">
         {/* Left: 2D Circumplex Model Grid */}
@@ -187,7 +181,7 @@ export default function StressEmotionModule({ activeScenario, onChangeScenario }
               {/* Stress Index */}
               <div className="bg-slate-950 p-3 rounded border border-slate-800/60 text-center space-y-1">
                 <span className="text-[9px] font-mono text-slate-500 block uppercase tracking-wider">STRESS INDEX</span>
-                <span className={`text-base font-mono font-extrabold block ${stressIndex > 60 ? 'text-rose-400' : stressIndex > 30 ? 'text-amber-400' : 'text-emerald-400'}`}>
+                <span className={`text-base font-mono font-extrabold block ${severityTextColor(stressIndex)}`}>
                   {stressIndex}%
                 </span>
                 <div className="w-full bg-slate-900 h-1 rounded-full overflow-hidden">
@@ -229,6 +223,6 @@ export default function StressEmotionModule({ activeScenario, onChangeScenario }
           </div>
         </div>
       </div>
-    </div>
+    </ModulePanel>
   );
 }
