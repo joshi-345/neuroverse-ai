@@ -122,14 +122,22 @@ def test_ingest_folder_extracts_nested_archive(
 
 
 def test_ingest_folder_falls_back_to_upload_for_non_archive(
-    service: IngestionService, make_upload
+    service: IngestionService, fake_ingestion_repository, make_upload
 ) -> None:
-    upload = make_upload("sample.csv", b"a,b\n1,2\n", "text/csv")
+    data = b"a,b\n1,2\n"
+    upload = make_upload("sample.csv", data, "text/csv")
 
     result = service.ingest_folder(upload, source="unit-test")
 
     assert result["file_type"] == "csv"
     assert "entries" not in result
+    # The whole payload must be persisted (stream is rewound before delegating).
+    stored_path = Path(result["storage_path"])
+    assert stored_path.read_bytes() == data
+    assert fake_ingestion_repository.files[0].size_bytes == len(data)
+    # Only the delegated upload job exists; no orphaned "folder" job is left behind.
+    assert len(fake_ingestion_repository.jobs) == 1
+    assert fake_ingestion_repository.jobs[0].job_type == "upload"
 
 
 def test_job_lookup_helpers(service: IngestionService, make_upload) -> None:

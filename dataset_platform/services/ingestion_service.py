@@ -117,12 +117,13 @@ class IngestionService:
         return {"job_id": str(job.id), "status": job.status, "file_type": file_type, "storage_path": storage_path}
 
     def ingest_folder(self, file: UploadFile, source: str | None = None) -> dict[str, Any]:
-        job = self.create_job("folder", source=source)
         payload = file.file.read()
         file_type = self._detect_file_type(file.filename or "bundle.zip", payload)
         if file_type != "archive":
+            file.file.seek(0)
             return self.ingest_upload(file, source=source)
 
+        job = self.create_job("folder", source=source)
         archive_bytes = io.BytesIO(payload)
         with zipfile.ZipFile(archive_bytes) as archive:
             entries = archive.namelist()
