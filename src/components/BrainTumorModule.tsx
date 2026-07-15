@@ -1,7 +1,9 @@
 import React, { useState } from 'react';
-import { Brain, Sparkles, AlertTriangle, ShieldCheck, HelpCircle, Box } from 'lucide-react';
+import { Brain, Sparkles, AlertTriangle, Box } from 'lucide-react';
 import { BrainTumorPresetId, BrainTumorPreset, PatientProfile } from '../types';
 import BrainModel3D from './BrainModel3D';
+import ModulePanel from './ui/ModulePanel';
+import ModuleHeader from './ui/ModuleHeader';
 
 export const TUMOR_PRESETS: Record<BrainTumorPresetId, BrainTumorPreset> = {
   none: {
@@ -71,23 +73,14 @@ export default function BrainTumorModule({ activePresetId, onChangePreset, patie
 
   // Helper to draw the simulated MRI brain scan + tumor overlay
   return (
-    <div className="bg-slate-950/80 border border-slate-800/90 rounded-2xl p-6 shadow-2xl flex flex-col h-full relative overflow-hidden backdrop-blur-md" id="brain-tumor-detection-module">
-      {/* Header */}
-      <div className="flex items-center justify-between border-b border-slate-800/80 pb-4 mb-4">
-        <div className="flex items-center space-x-3">
-          <div className="p-2 bg-rose-500/10 rounded-lg text-rose-400 border border-rose-500/20">
-            <Brain className="w-6 h-6" />
-          </div>
-          <div>
-            <h2 className="text-lg font-bold tracking-tight font-display text-slate-100 uppercase">NeuroVision MRI Analysis</h2>
-            <p className="text-[10px] text-slate-400 font-mono">MODULE 01: SEGMENTATION & MASS BOUNDING INDEX</p>
-          </div>
-        </div>
-        <div className="flex items-center bg-slate-900/80 px-3 py-1.5 rounded text-[10px] font-mono border border-slate-800 text-slate-300 tracking-wider">
-          <span className="w-2 h-2 rounded-full bg-emerald-500 mr-2 animate-pulse"></span>
-          RESNET3D_BACKBONE
-        </div>
-      </div>
+    <ModulePanel id="brain-tumor-detection-module">
+      <ModuleHeader
+        icon={<Brain className="w-6 h-6" />}
+        iconAccent="rose"
+        title="NeuroVision MRI Analysis"
+        subtitle="MODULE 01: SEGMENTATION & MASS BOUNDING INDEX"
+        statusLabel="RESNET3D_BACKBONE"
+      />
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 flex-1">
         {/* Left Column - MRI Canvas Viewer */}
@@ -374,6 +367,6 @@ export default function BrainTumorModule({ activePresetId, onChangePreset, patie
           </div>
         </div>
       </div>
-    </div>
+    </ModulePanel>
   );
 }

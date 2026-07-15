@@ -1,6 +1,8 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { Activity, ShieldAlert, Zap, Cpu } from 'lucide-react';
+import { Cpu } from 'lucide-react';
 import { SpikingNeuralMetrics } from '../types';
+import ModulePanel from './ui/ModulePanel';
+import ModuleHeader from './ui/ModuleHeader';
 
 interface Neuron {
   x: number;
@@ -159,23 +161,15 @@ export default function SpikingNeuralModule() {
   }, [isAbnormal]);
 
   return (
-    <div className="bg-slate-950/80 border border-slate-800/90 rounded-2xl p-6 shadow-2xl flex flex-col h-full relative overflow-hidden backdrop-blur-md" id="neural-signal-analytics">
-      {/* Header */}
-      <div className="flex items-center justify-between border-b border-slate-800/80 pb-4 mb-4">
-        <div className="flex items-center space-x-3">
-          <div className="p-2 bg-rose-500/10 rounded-lg text-rose-400 border border-rose-500/20">
-            <Cpu className="w-6 h-6" />
-          </div>
-          <div>
-            <h2 className="text-lg font-bold tracking-tight font-display text-slate-100 uppercase">Neural Cellular Analytics</h2>
-            <p className="text-[10px] text-slate-400 font-mono">MODULE 06: MICRO-SYNAPTIC SPIKING NEURAL GRID</p>
-          </div>
-        </div>
-        <div className="flex items-center bg-slate-900/80 px-3 py-1.5 rounded text-[10px] font-mono border border-slate-800 text-slate-300 tracking-wider">
-          <span className="w-2 h-2 rounded-full bg-rose-500 mr-2 animate-pulse"></span>
-          SPIKING_SIM_32_NEURONS
-        </div>
-      </div>
+    <ModulePanel id="neural-signal-analytics">
+      <ModuleHeader
+        icon={<Cpu className="w-6 h-6" />}
+        iconAccent="rose"
+        title="Neural Cellular Analytics"
+        subtitle="MODULE 06: MICRO-SYNAPTIC SPIKING NEURAL GRID"
+        statusLabel="SPIKING_SIM_32_NEURONS"
+        statusDotColor="rose"
+      />
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 flex-1">
         {/* Left Column: Cellular firing network */}
@@ -238,6 +232,6 @@ export default function SpikingNeuralModule() {
           </div>
         </div>
       </div>
-    </div>
+    </ModulePanel>
   );
 }

@@ -1,7 +1,10 @@
 import React from 'react';
-import { Target, AlertTriangle, ShieldCheck, HelpCircle, Activity } from 'lucide-react';
+import { Target } from 'lucide-react';
 import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Legend } from 'recharts';
 import { NeurodegenerativeRiskInputs, NeurodegenerativeRiskOutputs } from '../types';
+import ModulePanel from './ui/ModulePanel';
+import ModuleHeader from './ui/ModuleHeader';
+import { severityTextColor } from '../lib/format';
 
 interface NeurodegenerativeModuleProps {
   inputs: NeurodegenerativeRiskInputs;
@@ -122,23 +125,15 @@ export default function NeurodegenerativeModule({ inputs, patientId, savedSessio
   }, [savedSessions, patientId, inputs.mmse, inputs.moca]);
 
   return (
-    <div className="bg-slate-950/80 border border-slate-800/90 rounded-2xl p-6 shadow-2xl flex flex-col h-full relative overflow-hidden backdrop-blur-md" id="neurodegenerative-risk-predictor">
-      {/* Header */}
-      <div className="flex items-center justify-between border-b border-slate-800/80 pb-4 mb-4">
-        <div className="flex items-center space-x-3">
-          <div className="p-2 bg-amber-500/10 rounded-lg text-amber-400 border border-amber-500/20">
-            <Target className="w-6 h-6" />
-          </div>
-          <div>
-            <h2 className="text-lg font-bold tracking-tight font-display text-slate-100 uppercase">Neurodegenerative Risk Predictor</h2>
-            <p className="text-[10px] text-slate-400 font-mono">MODULE 04 & 07: MULTIVARIATE COX PROGNOSIS MODEL</p>
-          </div>
-        </div>
-        <div className="flex items-center bg-slate-900/80 px-3 py-1.5 rounded text-[10px] font-mono border border-slate-800 text-slate-300 tracking-wider">
-          <span className="w-2 h-2 rounded-full bg-amber-500 mr-2 animate-pulse"></span>
-          COX_REGRESSION_MODEL
-        </div>
-      </div>
+    <ModulePanel id="neurodegenerative-risk-predictor">
+      <ModuleHeader
+        icon={<Target className="w-6 h-6" />}
+        iconAccent="amber"
+        title="Neurodegenerative Risk Predictor"
+        subtitle="MODULE 04 & 07: MULTIVARIATE COX PROGNOSIS MODEL"
+        statusLabel="COX_REGRESSION_MODEL"
+        statusDotColor="amber"
+      />
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 flex-1">
         {/* Left Column: Form Sliders */}
@@ -251,7 +246,7 @@ export default function NeurodegenerativeModule({ inputs, patientId, savedSessio
             {/* Alz risk gauge */}
             <div className="bg-slate-900/40 p-3.5 rounded-xl border border-slate-800/80 text-center space-y-1.5">
               <span className="text-[9px] font-mono text-slate-500 uppercase tracking-wider block">Alzheimer's Risk</span>
-              <span className={`text-xl font-mono font-extrabold block ${alzheimerRisk > 60 ? 'text-rose-400' : alzheimerRisk > 30 ? 'text-amber-400' : 'text-emerald-400'}`}>
+              <span className={`text-xl font-mono font-extrabold block ${severityTextColor(alzheimerRisk)}`}>
                 {alzheimerRisk}%
               </span>
               <span className="text-[9px] font-mono text-slate-400 block bg-slate-950 py-1 px-1.5 rounded truncate uppercase tracking-wider border border-slate-900">
@@ -261,7 +256,7 @@ export default function NeurodegenerativeModule({ inputs, patientId, savedSessio
             {/* PD risk gauge */}
             <div className="bg-slate-900/40 p-3.5 rounded-xl border border-slate-800/80 text-center space-y-1.5">
               <span className="text-[9px] font-mono text-slate-500 uppercase tracking-wider block">Parkinson's Risk</span>
-              <span className={`text-xl font-mono font-extrabold block ${parkinsonRisk > 60 ? 'text-rose-400' : parkinsonRisk > 30 ? 'text-amber-400' : 'text-emerald-400'}`}>
+              <span className={`text-xl font-mono font-extrabold block ${severityTextColor(parkinsonRisk)}`}>
                 {parkinsonRisk}%
               </span>
               <span className="text-[9px] font-mono text-slate-400 block bg-slate-950 py-1 px-1.5 rounded truncate uppercase tracking-wider border border-slate-900">
@@ -350,6 +345,6 @@ export default function NeurodegenerativeModule({ inputs, patientId, savedSessio
           </div>
         </div>
       </div>
-    </div>
+    </ModulePanel>
   );
 }

@@ -1,4 +1,5 @@
 import express from "express";
+import type { Response } from "express";
 import path from "path";
 import dotenv from "dotenv";
 import { createServer as createViteServer } from "vite";
@@ -68,6 +69,32 @@ The live Gemini assistant is unavailable right now, so this response is running 
 To enable full AI reasoning and research synthesis, configure GEMINI_API_KEY and restart the server.`;
 }
 
+/**
+ * Runs a Gemini generation and writes the result to the response, falling back to
+ * offline demo content (with `mode: "offline-demo"`) when the API is unavailable.
+ */
+async function respondWithGemini(options: {
+  res: Response;
+  responseKey: "text" | "report";
+  fallbackKind: "chat" | "report" | "research";
+  fallbackContext?: any;
+  errorLabel: string;
+  run: (ai: GoogleGenAI) => Promise<string | undefined>;
+}): Promise<void> {
+  const { res, responseKey, fallbackKind, fallbackContext, errorLabel, run } = options;
+  try {
+    const ai = getGeminiClient();
+    const text = await run(ai);
+    res.json({ [responseKey]: text });
+  } catch (error: any) {
+    console.warn(errorLabel, error?.message || error);
+    res.json({
+      [responseKey]: buildOfflineFallback(fallbackKind, fallbackContext),
+      mode: "offline-demo",
+    });
+  }
+}
+
 async function startServer() {
   const app = express();
   const PORT = 3000;
@@ -116,12 +143,9 @@ async function startServer() {
 
   // AI Chatbot endpoint
   app.post("/api/chat", async (req, res) => {
-    const { message, history, context } = req.body;
+    const { message, context } = req.body;
 
-    try {
-      const ai = getGeminiClient();
-      
-      const systemInstruction = `You are NeuroVerse AI, an advanced clinical and academic neuroscience assistant.
+    const systemInstruction = `You are NeuroVerse AI, an advanced clinical and academic neuroscience assistant.
 You help researchers, neurologists, and medical students analyze brain imaging and signals.
 Always remain professional, rigorous, helpful, and concise. Avoid diagnostic guarantees, and clearly frame your insights as research and decision support.
 
@@ -130,33 +154,31 @@ ${JSON.stringify(context, null, 2)}
 
 Answer the user's questions in markdown format using this active patient/session context.`;
 
-      const response = await ai.models.generateContent({
-        model: "gemini-3.5-flash",
-        contents: message,
-        config: {
-          systemInstruction: systemInstruction,
-          temperature: 0.7,
-        },
-      });
-
-      res.json({ text: response.text });
-    } catch (error: any) {
-      console.warn("Gemini Chat Error, using offline fallback:", error?.message || error);
-      res.json({
-        text: buildOfflineFallback("chat", context),
-        mode: "offline-demo"
-      });
-    }
+    await respondWithGemini({
+      res,
+      responseKey: "text",
+      fallbackKind: "chat",
+      fallbackContext: context,
+      errorLabel: "Gemini Chat Error, using offline fallback:",
+      run: async (ai) => {
+        const response = await ai.models.generateContent({
+          model: "gemini-3.5-flash",
+          contents: message,
+          config: {
+            systemInstruction: systemInstruction,
+            temperature: 0.7,
+          },
+        });
+        return response.text;
+      },
+    });
   });
 
   // AI Clinical Report Generator endpoint
   app.post("/api/generate-report", async (req, res) => {
     const { sessionData } = req.body;
 
-    try {
-      const ai = getGeminiClient();
-
-      const prompt = `Perform a comprehensive, clinical-grade analysis of the following patient data from the NeuroVerse AI platform and compile a formal Clinical Decision Support and Research Report.
+    const prompt = `Perform a comprehensive, clinical-grade analysis of the following patient data from the NeuroVerse AI platform and compile a formal Clinical Decision Support and Research Report.
 
 Session and Patient Data:
 ${JSON.stringify(sessionData, null, 2)}
@@ -172,31 +194,30 @@ Your report MUST contain the following sections in clean Markdown format:
 
 Remember: Draft this with the technical rigor of a leading clinical neuroscientist. Be academic, objective, and detailed.`;
 
-      const response = await ai.models.generateContent({
-        model: "gemini-3.5-flash",
-        contents: prompt,
-        config: {
-          temperature: 0.3, // Lower temperature for more objective reporting
-        },
-      });
-
-      res.json({ report: response.text });
-    } catch (error: any) {
-      console.warn("Gemini Report Generation Error, using offline fallback:", error?.message || error);
-      res.json({
-        report: buildOfflineFallback("report", sessionData),
-        mode: "offline-demo"
-      });
-    }
+    await respondWithGemini({
+      res,
+      responseKey: "report",
+      fallbackKind: "report",
+      fallbackContext: sessionData,
+      errorLabel: "Gemini Report Generation Error, using offline fallback:",
+      run: async (ai) => {
+        const response = await ai.models.generateContent({
+          model: "gemini-3.5-flash",
+          contents: prompt,
+          config: {
+            temperature: 0.3, // Lower temperature for more objective reporting
+          },
+        });
+        return response.text;
+      },
+    });
   });
 
   // AI Research search with Google Search Grounding
   app.post("/api/research", async (req, res) => {
     const { context } = req.body;
-    try {
-      const ai = getGeminiClient();
-      
-      const prompt = `Find the latest peer-reviewed literature or clinical guidelines relevant to the following patient's clinical profile:
+
+    const prompt = `Find the latest peer-reviewed literature or clinical guidelines relevant to the following patient's clinical profile:
       
       Patient Profile:
       Age: ${context.patient.age}
@@ -206,23 +227,24 @@ Remember: Draft this with the technical rigor of a leading clinical neuroscienti
       
       Please provide a concise summary of relevant recent research, guidelines, or clinical trials. Use Google Search grounding to ensure information is up-to-date. Return the results in Markdown format, with sources and links.`;
 
-      const response = await ai.models.generateContent({
-        model: "gemini-3.5-flash",
-        contents: prompt,
-        config: {
-          tools: [{ googleSearch: {} }],
-          temperature: 0.2,
-        },
-      });
-
-      res.json({ text: response.text });
-    } catch (error: any) {
-      console.warn("Gemini Research Error, using offline fallback:", error?.message || error);
-      res.json({
-        text: buildOfflineFallback("research", context),
-        mode: "offline-demo"
-      });
-    }
+    await respondWithGemini({
+      res,
+      responseKey: "text",
+      fallbackKind: "research",
+      fallbackContext: context,
+      errorLabel: "Gemini Research Error, using offline fallback:",
+      run: async (ai) => {
+        const response = await ai.models.generateContent({
+          model: "gemini-3.5-flash",
+          contents: prompt,
+          config: {
+            tools: [{ googleSearch: {} }],
+            temperature: 0.2,
+          },
+        });
+        return response.text;
+      },
+    });
   });
 
   // Vite middleware for development

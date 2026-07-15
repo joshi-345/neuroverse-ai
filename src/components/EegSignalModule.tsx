@@ -1,6 +1,8 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { Activity, Zap, Moon, Compass, ShieldAlert } from 'lucide-react';
 import { EegStateId, EegStatePreset } from '../types';
+import ModulePanel from './ui/ModulePanel';
+import ModuleHeader from './ui/ModuleHeader';
 
 export const EEG_PRESETS: Record<EegStateId, EegStatePreset> = {
   resting: {
@@ -164,23 +166,16 @@ export default function EegSignalModule({ activePresetId, onChangePreset }: EegS
   }, [activePresetId]);
 
   return (
-    <div className="bg-slate-950/80 border border-slate-800/90 rounded-2xl p-6 shadow-2xl flex flex-col h-full relative overflow-hidden backdrop-blur-md" id="eeg-waveform-explorer">
-      {/* Header */}
-      <div className="flex items-center justify-between border-b border-slate-800/80 pb-4 mb-4">
-        <div className="flex items-center space-x-3">
-          <div className="p-2 bg-blue-500/10 rounded-lg text-blue-400 border border-blue-500/20">
-            <Activity className="w-6 h-6 animate-pulse" />
-          </div>
-          <div>
-            <h2 className="text-lg font-bold tracking-tight font-display text-slate-100 uppercase">NeuroSignal EEG Analysis</h2>
-            <p className="text-[10px] text-slate-400 font-mono">MODULE 02: MULTICHANNEL WAVEFORM SPECTRUM</p>
-          </div>
-        </div>
-        <div className="flex items-center bg-slate-900/80 px-3 py-1.5 rounded text-[10px] font-mono border border-slate-800 text-slate-300 tracking-wider">
-          <span className="w-2 h-2 rounded-full bg-cyan-500 mr-2 animate-ping"></span>
-          10-20_SYSTEM_250HZ
-        </div>
-      </div>
+    <ModulePanel id="eeg-waveform-explorer">
+      <ModuleHeader
+        icon={<Activity className="w-6 h-6 animate-pulse" />}
+        iconAccent="blue"
+        title="NeuroSignal EEG Analysis"
+        subtitle="MODULE 02: MULTICHANNEL WAVEFORM SPECTRUM"
+        statusLabel="10-20_SYSTEM_250HZ"
+        statusDotColor="cyan"
+        statusDotAnimation="ping"
+      />
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 flex-1">
         {/* Left column: Live signal streaming */}
@@ -304,6 +299,6 @@ export default function EegSignalModule({ activePresetId, onChangePreset }: EegS
           </div>
         </div>
       </div>
-    </div>
+    </ModulePanel>
   );
 }
