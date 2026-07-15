@@ -242,15 +242,11 @@ export default function App() {
     setIsResearchLoading(true);
     setResearchData(null);
     try {
-      const response = await fetch('/api/research', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ context: currentSessionContext })
-      });
-      if (!response.ok) {
-        throw new Error('Failed to fetch research data. Please check your API key.');
-      }
-      const data = await response.json();
+      const data = await postJson<{ text: string }>(
+        '/api/research',
+        { context: currentSessionContext },
+        'Failed to fetch research data. Please check your API key.'
+      );
       setResearchData(data.text);
     } catch (error: unknown) {
       const msg = error instanceof Error ? error.message : 'An unexpected error occurred';

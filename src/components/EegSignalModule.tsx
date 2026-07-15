@@ -2,6 +2,8 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Activity, Compass, Cpu, Filter, Moon, ShieldAlert, SlidersHorizontal, Upload, Zap } from 'lucide-react';
 import { pythonApi } from '../api';
 import { EegStateId, EegStatePreset } from '../types';
+import ModulePanel from './ui/ModulePanel';
+import ModuleHeader from './ui/ModuleHeader';
 
 export const EEG_PRESETS: Record<EegStateId, EegStatePreset> = {
   resting: {
@@ -312,22 +314,16 @@ export default function EegSignalModule({ activePresetId, onChangePreset }: EegS
   };
 
   return (
-    <div className="bg-slate-950/80 border border-slate-800/90 rounded-2xl p-6 shadow-2xl flex flex-col h-full relative overflow-hidden backdrop-blur-md" id="eeg-waveform-explorer">
-      <div className="flex items-center justify-between border-b border-slate-800/80 pb-4 mb-4">
-        <div className="flex items-center space-x-3">
-          <div className="p-2 bg-blue-500/10 rounded-lg text-blue-400 border border-blue-500/20">
-            <Activity className="w-6 h-6" />
-          </div>
-          <div>
-            <h2 className="text-lg font-bold tracking-tight font-display text-slate-100 uppercase">NeuroSignal EEG Analysis</h2>
-            <p className="text-[10px] text-slate-400 font-mono">MODULE 02: EDF INGESTION & OFFLINE REVIEW</p>
-          </div>
-        </div>
-        <div className={`flex items-center bg-slate-900/80 px-3 py-1.5 rounded text-[10px] font-mono border border-slate-800 tracking-wider ${connectionStatus === 'ready' ? 'text-emerald-400' : 'text-slate-300'}`}>
-          <span className={`w-2 h-2 rounded-full mr-2 ${connectionStatus === 'ready' ? 'bg-emerald-500' : 'bg-slate-500'}`}></span>
-          {connectionStatus === 'ready' ? 'EDF READY • OFFLINE REVIEW' : 'NOT CONNECTED'}
-        </div>
-      </div>
+    <ModulePanel id="eeg-waveform-explorer">
+      <ModuleHeader
+        icon={<Activity className={`w-6 h-6 ${connectionStatus === 'ready' ? 'animate-pulse' : ''}`} />}
+        iconAccent="blue"
+        title="NeuroSignal EEG Analysis"
+        subtitle="MODULE 02: MULTICHANNEL WAVEFORM SPECTRUM"
+        statusLabel={connectionStatus === 'ready' ? 'EDF READY • OFFLINE REVIEW' : 'NOT CONNECTED'}
+        statusDotColor={connectionStatus === 'ready' ? 'emerald' : 'amber'}
+        statusDotAnimation={connectionStatus === 'ready' ? 'pulse' : 'ping'}
+      />
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 flex-1">
         <div className="lg:col-span-8 flex flex-col justify-between bg-slate-950/50 p-4 rounded-xl border border-slate-800/60">
@@ -448,6 +444,6 @@ export default function EegSignalModule({ activePresetId, onChangePreset }: EegS
           </div>
         </div>
       </div>
-    </div>
+    </ModulePanel>
   );
 }
