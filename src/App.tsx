@@ -23,7 +23,9 @@ import {
   CheckCircle,
   BookOpen,
   X,
-  RefreshCw
+  RefreshCw,
+  FileUp,
+  FlaskConical
 } from 'lucide-react';
 
 import { 
@@ -33,6 +35,7 @@ import {
   EegStateId, 
   NeurodegenerativeRiskInputs 
 } from './types';
+import { getErrorMessage } from './api/types';
 
 import BrainTumorModule from './components/BrainTumorModule';
 import EegSignalModule from './components/EegSignalModule';
@@ -41,8 +44,18 @@ import NeurodegenerativeModule from './components/NeurodegenerativeModule';
 import BciModule from './components/BciModule';
 import SpikingNeuralModule from './components/SpikingNeuralModule';
 import WorkspaceModule from './components/WorkspaceModule';
+import IngestionWorkflowPanel from './components/IngestionWorkflowPanel';
+import MLPipelineResultsPanel from './components/MLPipelineResultsPanel';
 import { ComparisonDashboard } from './components/ComparisonDashboard';
 import { pythonApi } from './api';
+
+type AppTabId = 'mri' | 'ingestion' | 'ml' | 'eeg' | 'stress' | 'neurodeg' | 'bci' | 'cellular';
+
+interface PatientStatePayload {
+  patient?: PatientProfile;
+  activeTab?: AppTabId;
+  timestamp?: string;
+}
 
 export default function App() {
   // Global Patient Profile State
@@ -74,7 +87,7 @@ export default function App() {
   });
 
   // Active module tab selected in the explorer dock
-  const [activeTab, setActiveTab] = useState<'mri' | 'eeg' | 'stress' | 'neurodeg' | 'bci' | 'cellular'>('mri');
+  const [activeTab, setActiveTab] = useState<AppTabId>('mri');
 
   // Clinical high contrast mode
   const [highContrast, setHighContrast] = useState(false);
@@ -123,10 +136,10 @@ export default function App() {
 
       try {
         const saved = await pythonApi.loadPatientState('autosave', 'dashboard');
-        const payload = saved.payload as Record<string, unknown>;
-        const savedPatient = payload.patient as PatientProfile | undefined;
-        const savedTab = payload.activeTab as typeof activeTab | undefined;
-        const timestamp = payload.timestamp as string | undefined;
+        const payload = saved.payload as PatientStatePayload;
+        const savedPatient = payload.patient;
+        const savedTab = payload.activeTab;
+        const timestamp = payload.timestamp;
         if (savedPatient && savedPatient.id) setPatient(savedPatient);
         if (savedTab) setActiveTab(savedTab);
         if (timestamp) setLastSaved(new Date(timestamp));
@@ -249,60 +262,65 @@ export default function App() {
       );
       setResearchData(data.text);
     } catch (error: unknown) {
-      const msg = error instanceof Error ? error.message : 'An unexpected error occurred';
+      const msg = getErrorMessage(error);
       setResearchData(`### ⚠️ Research Fetch Failed\n\n${msg}`);
     } finally {
       setIsResearchLoading(false);
     }
   };
 
-  const handleDownloadReport = (reportType: string = 'General_Clinical') => {
-    const reportData = {
-      timestamp: new Date().toISOString(),
-      reportType,
-      sessionContext: currentSessionContext,
-    };
-    const blob = new Blob([JSON.stringify(reportData, null, 2)], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `NeuroVerse_${reportType}_Report_${patient.id}_${new Date().toISOString().slice(0, 10)}.json`;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    URL.revokeObjectURL(url);
+  const handleDownloadReport = async (reportType: string = 'General_Clinical') => {
     setIsReportDropdownOpen(false);
+    try {
+      const response = await fetch('/api/reports/audit', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          patientId: patient.id,
+          sessionId: `session-${Date.now()}`,
+          reportType,
+          sourceReferences: [
+            { kind: 'patient_profile', id: patient.id, label: patient.name },
+            { kind: 'session_context', id: 'active-dashboard', label: 'Active dashboard context' },
+          ],
+          clinicianSignOff: 'Pending clinician review',
+          content: `Server-generated ${reportType} report for ${patient.name}`,
+          modelVersion: 'neuroverse-report-v1',
+        }),
+      });
+
+      if (!response.ok) {
+        throw new Error('The server report endpoint did not accept the request.');
+      }
+
+      const payload = await response.json() as { report?: { report_id?: string; content?: string; immutable?: boolean } };
+      const reportRecord = payload.report;
+      if (!reportRecord?.report_id) {
+        throw new Error('The server report response was missing an audit record.');
+      }
+
+      const blob = new Blob([JSON.stringify(reportRecord, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `NeuroVerse_${reportType}_Report_${patient.id}_${reportRecord.report_id}.json`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+    } catch (error) {
+      console.error('Failed to export server report', error);
+      const message = getErrorMessage(error);
+      window.alert(`Report export failed: ${message}`);
+    }
   };
 
   const handleDownloadPDF = async () => {
-    const element = document.getElementById('main-scans-container');
-    if (!element) return;
     setIsExportingPDF(true);
     try {
-      const dataUrl = await toPng(element, { 
-        backgroundColor: '#030712',
-        pixelRatio: 2,
-        style: {
-          transform: 'scale(1)',
-          transformOrigin: 'top left'
-        }
-      });
-      
-      const img = new Image();
-      img.src = dataUrl;
-      
-      await new Promise((resolve) => {
-        img.onload = resolve;
-      });
-
-      const pdf = new jsPDF('l', 'mm', 'a4'); // Use landscape for wider dashboard
-      const pdfWidth = pdf.internal.pageSize.getWidth();
-      const pdfHeight = (img.height * pdfWidth) / img.width;
-      
-      pdf.addImage(dataUrl, 'PNG', 0, 0, pdfWidth, pdfHeight);
-      pdf.save(`NeuroVerse_Scans_${patient.name.toLowerCase().replace(/ /g, '-')}.pdf`);
-    } catch (err) {
-      console.error('Failed to generate PDF:', err);
+      await handleDownloadReport('Dashboard_Snapshot');
+    } catch (error) {
+      console.error('Failed to export server report', error);
     } finally {
       setIsExportingPDF(false);
     }
@@ -393,10 +411,10 @@ export default function App() {
               onClick={handleDownloadPDF}
               disabled={isExportingPDF}
               className={`flex items-center space-x-2 px-3 py-1.5 rounded transition-colors border ${isExportingPDF ? 'bg-amber-500/20 border-amber-500/40 text-amber-300' : 'bg-slate-900 border-slate-700 text-slate-400 hover:bg-slate-800 hover:text-slate-200'}`}
-              title="Export All Patient Scans to PDF"
+              title="Export a server-generated clinical report"
             >
               {isExportingPDF ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <Download className="w-3.5 h-3.5" />}
-              <span className="font-bold tracking-wider">{isExportingPDF ? 'GENERATING...' : 'EXPORT PDF'}</span>
+              <span className="font-bold tracking-wider">{isExportingPDF ? 'GENERATING...' : 'EXPORT REPORT'}</span>
             </button>
             <button
                onClick={() => {
@@ -671,6 +689,32 @@ export default function App() {
                 <span className="font-mono tracking-tight uppercase">01: MRI Neuro</span>
               </button>
 
+              {/* Ingestion Tab */}
+              <button
+                onClick={() => setActiveTab('ingestion')}
+                className={`flex-1 min-w-[100px] py-2.5 px-3.5 rounded-lg text-[11px] font-semibold flex items-center justify-center space-x-2 transition-all cursor-pointer ${
+                  activeTab === 'ingestion'
+                    ? 'bg-emerald-500/15 border border-emerald-500/40 text-emerald-300 font-bold shadow-lg shadow-emerald-500/5'
+                    : 'text-slate-400 hover:text-slate-200 hover:bg-slate-900 border border-transparent'
+                }`}
+              >
+                <FileUp className="w-3.5 h-3.5" />
+                <span className="font-mono tracking-tight uppercase">02: Ingestion</span>
+              </button>
+
+              {/* ML Results Tab */}
+              <button
+                onClick={() => setActiveTab('ml')}
+                className={`flex-1 min-w-[100px] py-2.5 px-3.5 rounded-lg text-[11px] font-semibold flex items-center justify-center space-x-2 transition-all cursor-pointer ${
+                  activeTab === 'ml'
+                    ? 'bg-fuchsia-500/15 border border-fuchsia-500/40 text-fuchsia-300 font-bold shadow-lg shadow-fuchsia-500/5'
+                    : 'text-slate-400 hover:text-slate-200 hover:bg-slate-900 border border-transparent'
+                }`}
+              >
+                <FlaskConical className="w-3.5 h-3.5" />
+                <span className="font-mono tracking-tight uppercase">03: ML Results</span>
+              </button>
+
               {/* EEG Tab */}
               <button
                 onClick={() => setActiveTab('eeg')}
@@ -681,7 +725,7 @@ export default function App() {
                 }`}
               >
                 <Activity className="w-3.5 h-3.5" />
-                <span className="font-mono tracking-tight uppercase">02: Spectral EEG</span>
+                <span className="font-mono tracking-tight uppercase">04: Spectral EEG</span>
               </button>
 
               {/* Affective Tab */}
@@ -694,7 +738,7 @@ export default function App() {
                 }`}
               >
                 <Smile className="w-3.5 h-3.5" />
-                <span className="font-mono tracking-tight uppercase">03: Affect Map</span>
+                <span className="font-mono tracking-tight uppercase">05: Affect Map</span>
               </button>
 
               {/* Neurodegenerative Tab */}
@@ -707,7 +751,7 @@ export default function App() {
                 }`}
               >
                 <Target className="w-3.5 h-3.5" />
-                <span className="font-mono tracking-tight uppercase">04: Degen Risk</span>
+                <span className="font-mono tracking-tight uppercase">06: Degen Risk</span>
               </button>
 
               {/* BCI Tab */}
@@ -720,7 +764,7 @@ export default function App() {
                 }`}
               >
                 <Compass className="w-3.5 h-3.5" />
-                <span className="font-mono tracking-tight uppercase">05: BCI Joystick</span>
+                <span className="font-mono tracking-tight uppercase">07: BCI Joystick</span>
               </button>
 
               {/* Cellular Tab */}
@@ -733,7 +777,7 @@ export default function App() {
                 }`}
               >
                 <Cpu className="w-3.5 h-3.5" />
-                <span className="font-mono tracking-tight uppercase">06: Spiking Net</span>
+                <span className="font-mono tracking-tight uppercase">08: Spiking Net</span>
               </button>
             </div>
 
@@ -747,6 +791,12 @@ export default function App() {
                   patient={patient}
                   onChangePatient={setPatient}
                 />
+              )}
+              {activeTab === 'ingestion' && (
+                <IngestionWorkflowPanel />
+              )}
+              {activeTab === 'ml' && (
+                <MLPipelineResultsPanel />
               )}
               {activeTab === 'eeg' && (
                 <EegSignalModule 

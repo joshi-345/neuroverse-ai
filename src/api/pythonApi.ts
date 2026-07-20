@@ -1,5 +1,5 @@
 import { PythonApiClient, jsonBody } from "./client";
-import type { CancelResponse, ClinicalImportResponse, ClinicalJob, ClinicalMetadata, ClinicalOperationResponse, ClinicalQualityReport, Dataset, DatasetInput, DatasetLineage, DatasetManifest, DatasetProvenance, DatasetValidationResult, DatasetVersion, DatasetVersionComparison, DatasetVersionHistory, DatasetVersionInput, HealthResponse, IngestionJob, IngestionJobListItem, IngestionLog, IngestionMetadata, IngestionStatus, LicensesResponse, MetadataFieldsResponse, MriJob, MriMetadata, MriPreprocessResponse, StorageObject, StorageSearchResult, StorageStructure, StorageUploadInput, UUID, UploadResponse } from "./types";
+import type { CancelResponse, ClinicalImportResponse, ClinicalJob, ClinicalMetadata, ClinicalOperationResponse, ClinicalQualityReport, Dataset, DatasetInput, DatasetLineage, DatasetManifest, DatasetProvenance, DatasetValidationResult, DatasetVersion, DatasetVersionComparison, DatasetVersionHistory, DatasetVersionInput, HealthResponse, IngestionJob, IngestionJobListItem, IngestionLog, IngestionMetadata, IngestionStatus, LicensesResponse, MetadataFieldsResponse, MlDataQualityIssue, MlExperimentRun, MlModelCard, MlModelEvaluation, MlModelSummary, MriJob, MriMetadata, MriPreprocessResponse, StorageObject, StorageSearchResult, StorageStructure, StorageUploadInput, UUID, UploadResponse } from "./types";
 
 export interface IngestionJobFilters {
   status?: string;
@@ -116,10 +116,16 @@ export class NeuroVersePythonApi {
   getClinicalMetadata = (jobId: UUID) => this.client.request<ClinicalMetadata>(`/clinical/metadata/${jobId}`);
   getClinicalQuality = (jobId: UUID) => this.client.request<ClinicalQualityReport>(`/clinical/qc/${jobId}`);
   preprocessMri = (file: File, subjectId?: string, sessionId?: string, profile?: string) => this.client.request<MriPreprocessResponse>("/mri/preprocess", { method: "POST", body: this.client.form({ file, subject_id: subjectId, session_id: sessionId, profile }) }, true);
+  runMriAdPipeline = (file: File, subjectId: string, sessionId?: string) => this.client.request<MriAdPipelineResponse>("/mri/ad/pipeline", { method: "POST", body: this.client.form({ file, subject_id: subjectId, session_id: sessionId }) }, true);
   batchPreprocessMri = (files: File[], profile?: string) => { const form = this.client.form({ profile }); files.forEach((file) => form.append("files", file)); return this.client.request<MriPreprocessResponse[]>("/mri/batch", { method: "POST", body: form }, true); };
   listMriJobs = () => this.client.request<MriJob[]>("/mri/jobs", {}, true);
   getMriJob = (id: UUID) => this.client.request<MriJob>(`/mri/jobs/${id}`, {}, true);
   getMriMetadata = (id: UUID) => this.client.request<MriMetadata>(`/mri/metadata/${id}`, {}, true);
+  listMlModels = () => this.client.request<MlModelSummary[]>("/ml/models");
+  getMlModelEvaluation = (id: UUID) => this.client.request<MlModelEvaluation>(`/ml/models/${id}/evaluation`);
+  getMlModelCard = (id: UUID) => this.client.request<MlModelCard>(`/ml/models/${id}/card`);
+  getMlDataQuality = (id: UUID) => this.client.request<MlDataQualityIssue[]>(`/ml/models/${id}/data-quality`);
+  getMlExperimentHistory = (id: UUID) => this.client.request<MlExperimentRun[]>(`/ml/models/${id}/experiments`);
   uploadStorage = (input: StorageUploadInput) => this.client.request<StorageObject>("/storage/upload", { method: "POST", body: this.client.form(input) });
   validateStorageObject = (id: UUID) => this.client.request<StorageObject>(`/storage/objects/${id}/validate`, { method: "POST" });
   listStorageObjects = (filters: StorageListFilters = {}) => {

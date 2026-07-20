@@ -3,41 +3,37 @@ import { Compass, RefreshCw } from 'lucide-react';
 import { BciImageryType, BciState } from '../types';
 import ModulePanel from './ui/ModulePanel';
 import ModuleHeader from './ui/ModuleHeader';
+import ClinicalSafetyBanner from './ui/ClinicalSafetyBanner';
 
 export default function BciModule() {
   const [bci, setBci] = useState<BciState>({
     currentImagery: 'neutral',
     decodedCommand: 'neutral',
     confidence: 0,
-    cursorPosition: { x: 50, y: 50 }, // starts at center (50%)
-    signalToNoiseRatioDb: 4.8,
-    successRate: 82.5
+    cursorPosition: { x: 50, y: 50 },
+    signalToNoiseRatioDb: 0,
+    successRate: 0
   });
 
   const [isAutoLoop, setIsAutoLoop] = useState(false);
-  const [targetPos, setTargetPos] = useState({ x: 80, y: 25 }); // Target coordinate
+  const [targetPos, setTargetPos] = useState({ x: 80, y: 25 });
+  const [acknowledged, setAcknowledged] = useState(false);
+  const [modelStatus] = useState({ name: 'CSP decoder', version: 'not connected', detail: 'No versioned BCI inference endpoint mounted' });
 
-  // Move target when cursor hits it, or randomly
   const moveTarget = () => {
-    const rx = Math.floor(Math.random() * 60) + 20; // 20-80%
+    const rx = Math.floor(Math.random() * 60) + 20;
     const ry = Math.floor(Math.random() * 60) + 20;
     setTargetPos({ x: rx, y: ry });
   };
 
-  // Motor imagery action simulation
   const executeImagery = (type: BciImageryType) => {
     let dx = 0;
     let dy = 0;
-    
+
     if (type === 'left_hand') dx = -8;
     if (type === 'right_hand') dx = 8;
-    if (type === 'tongue') dy = -8; // Up
-    if (type === 'feet') dy = 8; // Down
-
-    // Confidence generation
-    const isSuccess = Math.random() < 0.88;
-    const decoded = isSuccess ? type : 'neutral';
-    const conf = isSuccess ? Math.floor(Math.random() * 15) + 80 : Math.floor(Math.random() * 30) + 30;
+    if (type === 'tongue') dy = -8;
+    if (type === 'feet') dy = 8;
 
     setBci(prev => {
       const nextX = Math.max(5, Math.min(95, prev.cursorPosition.x + dx));
@@ -46,17 +42,16 @@ export default function BciModule() {
       return {
         ...prev,
         currentImagery: type,
-        decodedCommand: decoded,
-        confidence: conf,
+        decodedCommand: 'neutral',
+        confidence: 0,
         cursorPosition: { x: nextX, y: nextY },
-        signalToNoiseRatioDb: parseFloat((Math.random() * 2 + 4.2).toFixed(1)),
-        successRate: parseFloat((prev.successRate * 0.98 + (isSuccess ? 100 : 0) * 0.02).toFixed(1))
+        signalToNoiseRatioDb: 0,
+        successRate: 0
       };
     });
 
-    // Check hit
     const dist = Math.sqrt(
-      Math.pow(bci.cursorPosition.x + dx - targetPos.x, 2) + 
+      Math.pow(bci.cursorPosition.x + dx - targetPos.x, 2) +
       Math.pow(bci.cursorPosition.y + dy - targetPos.y, 2)
     );
     if (dist < 10) {
@@ -64,12 +59,10 @@ export default function BciModule() {
     }
   };
 
-  // Automated decoder closed-loop simulation
   useEffect(() => {
     if (!isAutoLoop) return;
 
     const timer = setInterval(() => {
-      // Calculate directional imagery required to reach target
       const xDiff = targetPos.x - bci.cursorPosition.x;
       const yDiff = targetPos.y - bci.cursorPosition.y;
 
@@ -98,6 +91,18 @@ export default function BciModule() {
       />
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 flex-1">
+        <div className="lg:col-span-12">
+          <ClinicalSafetyBanner
+            modelName={modelStatus.name}
+            modelVersion={modelStatus.version}
+            status={modelStatus.detail}
+            uncertainty="BCI decoded intent is not presented as a clinical command or control signal."
+            abstention="No actuation or treatment action is enabled from this module."
+            showAcknowledgement
+            acknowledged={acknowledged}
+            onAcknowledgementChange={setAcknowledged}
+          />
+        </div>
         {/* Left column: Joystick arena */}
         <div className="lg:col-span-7 flex flex-col justify-between bg-slate-950/50 p-4 rounded-xl border border-slate-800/60">
           <div className="flex items-center justify-between mb-2">
@@ -201,19 +206,24 @@ export default function BciModule() {
               </div>
               <div className="flex justify-between border-b border-slate-900/40 pb-1.5">
                 <span className="text-slate-500">DECODED COMMAND:</span>
-                <span className="text-emerald-400 font-bold uppercase">{bci.decodedCommand}</span>
+                <span className="text-amber-400 font-bold uppercase">Not available</span>
               </div>
               <div className="flex justify-between border-b border-slate-900/40 pb-1.5">
                 <span className="text-slate-500">DECODER CONFIDENCE:</span>
-                <span className="text-slate-200 font-bold">{bci.confidence > 0 ? `${bci.confidence}%` : '0%'}</span>
+                <span className="text-slate-200 font-bold">Not available</span>
               </div>
               <div className="flex justify-between border-b border-slate-900/40 pb-1.5">
                 <span className="text-slate-500">SIGNAL-TO-NOISE RATIO:</span>
-                <span className="text-slate-200 font-bold">{bci.signalToNoiseRatioDb} dB</span>
+                <span className="text-slate-200 font-bold">Not available</span>
               </div>
               <div className="flex justify-between">
                 <span className="text-slate-500">TOTAL BCI ACCURACY:</span>
-                <span className="text-indigo-400 font-bold">{bci.successRate}%</span>
+                <span className="text-indigo-400 font-bold">Not available</span>
+              </div>
+              <div className="rounded border border-slate-800 bg-slate-950/60 px-2 py-2 mt-2 text-[9px] font-mono text-slate-400 uppercase tracking-wider">
+                <div>Model: {modelStatus.name}</div>
+                <div>Version: {modelStatus.version}</div>
+                <div className="mt-1 normal-case tracking-normal text-slate-500">{modelStatus.detail}</div>
               </div>
             </div>
           </div>

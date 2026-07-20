@@ -13,11 +13,14 @@ import io
 import json
 import os
 import struct
+import tempfile
 import uuid
 import zipfile
 from pathlib import Path
 from typing import Any, Generator
 
+import nibabel as nib
+import numpy as np
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, event
@@ -127,23 +130,22 @@ def make_dicom_bytes() -> bytes:
 
 
 def make_nifti_bytes() -> bytes:
-    """Generate a minimal NIfTI-1 header (348 bytes)."""
-    header = bytearray(348)
-    # sizeof_hdr at offset 0 (int32 LE) = 348
-    struct.pack_into("<i", header, 0, 348)
-    # dim[0] = 3 at offset 40
-    struct.pack_into("<h", header, 40, 3)
-    # dim[1..3] at offset 42, 44, 46
-    struct.pack_into("<h", header, 42, 64)
-    struct.pack_into("<h", header, 44, 64)
-    struct.pack_into("<h", header, 46, 32)
-    # datatype = 16 (float32) at offset 70
-    struct.pack_into("<h", header, 70, 16)
-    # magic at offset 344 = "n+1\0"
-    header[344:348] = b"n+1\x00"
-    # Pad with some voxel data
-    voxels = b"\x00" * 256
-    return bytes(header) + voxels
+    """Generate a valid minimal single-file NIfTI-1 image."""
+    import tempfile
+
+    image = nib.Nifti1Image(np.zeros((64, 64, 32), dtype=np.float32), np.eye(4))
+    with tempfile.NamedTemporaryFile(suffix=".nii", delete=False) as tmp:
+        nib.save(image, tmp.name)
+        tmp_path = tmp.name
+
+    try:
+        with open(tmp_path, "rb") as f:
+            return f.read()
+    finally:
+        try:
+            Path(tmp_path).unlink()
+        except OSError:
+            pass
 
 
 def make_edf_bytes() -> bytes:

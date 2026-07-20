@@ -1,6 +1,8 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Activity, Compass, Cpu, Filter, Moon, ShieldAlert, SlidersHorizontal, Upload, Zap } from 'lucide-react';
 import { pythonApi } from '../api';
+import { getErrorMessage } from '../api/types';
+import { validateClinicalFile } from '../lib/clinicalValidation';
 import { EegStateId, EegStatePreset } from '../types';
 import ModulePanel from './ui/ModulePanel';
 import ModuleHeader from './ui/ModuleHeader';
@@ -287,6 +289,13 @@ export default function EegSignalModule({ activePresetId, onChangePreset }: EegS
   const handleUpload = async (event: React.ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
     if (!file) return;
+    const fileIssues = validateClinicalFile(file, '.edf');
+    if (fileIssues.length > 0) {
+      setConnectionStatus('not-connected');
+      setUploadMessage(fileIssues.map((issue) => issue.message).join(' '));
+      return;
+    }
+
     setUploading(true);
     setConnectionStatus('ingesting');
     setUploadMessage(`Uploading ${file.name} to the ingestion API…`);
@@ -302,7 +311,7 @@ export default function EegSignalModule({ activePresetId, onChangePreset }: EegS
     } catch (error) {
       console.error(error);
       setConnectionStatus('not-connected');
-      setUploadMessage('EDF upload failed. The ingestion API returned an error.');
+      setUploadMessage(`EDF upload failed. ${getErrorMessage(error)}`);
     } finally {
       setUploading(false);
       event.target.value = '';

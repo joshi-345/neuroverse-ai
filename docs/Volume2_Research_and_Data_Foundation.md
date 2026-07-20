@@ -302,7 +302,7 @@ Molecular boundaries include tracking diagnostic values from clinical bio-specim
 
 | Modality / Source | Current Implementation (v1.0) | Planned Near-Term | Long-Term Vision (Aspirational) |
 | :--- | :--- | :--- | :--- |
-| **Structural MRI** | Ingestion of NIfTI/DICOM; skull stripping, registration | Automated volumetric segmentations, radiomics | Cortical thickness modeling, myelin mapping |
+| **Structural MRI** | Ingestion of NIfTI/DICOM and prototype hippocampal segmentation/explainability pipeline | Automated volumetric segmentations, radiomics | Cortical thickness modeling, myelin mapping |
 | **Electrophysiology (EEG)** | Standard EDF/BDF ingestion; preprocessing, spectral bands | Automatic ICA artifact removal, micro-state analysis | Live streaming BCI control, source localization |
 | **Clinical Records** | Cognitive scores (MMSE, MoCA), clinical demographics | EHR-FHIR structured ingestion, longitudinal timelines | Natural Language Processing (NLP) of unstructured clinical notes |
 | **PET / fMRI** | Not supported | Ingestion of rs-fMRI, RETROICOR motion correction | Molecular SUVR amyloid/tau deposition tracking |

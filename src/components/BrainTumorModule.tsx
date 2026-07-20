@@ -2,9 +2,13 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Brain, Sparkles, AlertTriangle, ShieldCheck, HelpCircle, Box, Upload, Search, SlidersHorizontal, PenSquare, Layers, FileText, EyeOff, Eye, ChevronLeft, ChevronRight } from 'lucide-react';
 import { BrainTumorPresetId, BrainTumorPreset, PatientProfile } from '../types';
 import { pythonApi } from '../api';
+import type { MriAdPipelineResponse } from '../api/types';
+import { getErrorMessage } from '../api/types';
+import { validateClinicalFile } from '../lib/clinicalValidation';
 import BrainModel3D from './BrainModel3D';
 import ModulePanel from './ui/ModulePanel';
 import ModuleHeader from './ui/ModuleHeader';
+import ClinicalSafetyBanner from './ui/ClinicalSafetyBanner';
 
 export const TUMOR_PRESETS: Record<BrainTumorPresetId, BrainTumorPreset> = {
   none: {
@@ -89,6 +93,11 @@ export default function BrainTumorModule({ activePresetId, onChangePreset, patie
   const [uploading, setUploading] = useState(false);
   const [uploadMessage, setUploadMessage] = useState('Upload a DICOM or NIfTI study to populate the viewer.');
   const [annotations, setAnnotations] = useState<ViewerAnnotation[]>([]);
+  const [acknowledged, setAcknowledged] = useState(false);
+  const [selectedFile, setSelectedFile] = useState<File | null>(null);
+  const [pipelineResult, setPipelineResult] = useState<MriAdPipelineResponse | null>(null);
+  const [pipelineLoading, setPipelineLoading] = useState(false);
+  const [pipelineError, setPipelineError] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   
   const activePreset = TUMOR_PRESETS[activePresetId];
@@ -116,9 +125,33 @@ export default function BrainTumorModule({ activePresetId, onChangePreset, patie
     void loadStudies();
   }, []);
 
+  const runMriAdPipeline = async (file: File) => {
+    setPipelineLoading(true);
+    setPipelineError(null);
+    setPipelineResult(null);
+    try {
+      const subjectId = patient.id || file.name;
+      const sessionId = selectedStudy?.id ?? `session-${Date.now()}`;
+      const result = await pythonApi.runMriAdPipeline(file, subjectId, sessionId);
+      setPipelineResult(result);
+    } catch (error) {
+      console.error('MRI AD pipeline failed', error);
+      setPipelineError(getErrorMessage(error));
+    } finally {
+      setPipelineLoading(false);
+    }
+  };
+
   const handleUpload = async (event: React.ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
     if (!file) return;
+    const fileIssues = validateClinicalFile(file);
+    if (fileIssues.length > 0) {
+      setUploadMessage(fileIssues.map((issue) => issue.message).join(' '));
+      return;
+    }
+
+    setSelectedFile(file);
     setUploading(true);
     setUploadMessage(`Uploading ${file.name} to the storage service…`);
     try {
@@ -145,9 +178,10 @@ export default function BrainTumorModule({ activePresetId, onChangePreset, patie
       setStudies((prev) => [newStudy, ...prev]);
       setSelectedStudy(newStudy);
       setUploadMessage(`Uploaded ${file.name} and linked it to the viewer metadata.`);
+      await runMriAdPipeline(file);
     } catch (error) {
       console.error('Failed to upload imaging study', error);
-      setUploadMessage('Upload failed. The storage API returned an error.');
+      setUploadMessage(`Upload failed. ${getErrorMessage(error)}`);
     } finally {
       setUploading(false);
       event.target.value = '';
@@ -176,10 +210,11 @@ export default function BrainTumorModule({ activePresetId, onChangePreset, patie
     setAnnotationText('');
   };
 
-  const activePresetLabel = useMemo(() => {
-    if (activePresetId === 'none') return 'No model connected';
-    return `${activePreset.name} — no model endpoint connected`;
-  }, [activePreset, activePresetId]);
+  const modelStatus = useMemo(() => ({
+    name: 'MRI segmentation model',
+    version: 'not connected',
+    detail: activePresetId === 'none' ? 'No model endpoint connected' : 'Model endpoint not yet connected'
+  }), [activePresetId]);
 
   const sliceLabel = selectedStudy ? `${selectedStudy.name} • slice ${selectedSlice + 1}/${Math.max(selectedStudy.sliceCount, 1)}` : 'No study loaded';
 
@@ -194,6 +229,18 @@ export default function BrainTumorModule({ activePresetId, onChangePreset, patie
       />
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 flex-1">
+        <div className="lg:col-span-12">
+          <ClinicalSafetyBanner
+            modelName={modelStatus.name}
+            modelVersion={modelStatus.version}
+            status={modelStatus.detail}
+            uncertainty="Segmentation confidence is not presented as clinical output."
+            abstention="No lesion classification or confidence score is surfaced as actionable clinical evidence."
+            showAcknowledgement
+            acknowledged={acknowledged}
+            onAcknowledgementChange={setAcknowledged}
+          />
+        </div>
         {/* Left Column - MRI Canvas Viewer */}
         <div className="lg:col-span-7 flex flex-col justify-between bg-slate-950/50 rounded-xl p-4 border border-slate-800/60">
           <div className="flex items-center justify-between mb-3 text-[10px] text-slate-400 font-mono tracking-wider">
@@ -364,9 +411,9 @@ export default function BrainTumorModule({ activePresetId, onChangePreset, patie
                 <div className="text-xs font-bold text-slate-100 uppercase tracking-wide mt-0.5">{activePreset.type}</div>
               </div>
               <div className="text-right">
-                <span className="text-[9px] font-mono text-slate-500 uppercase tracking-wider">Confidence</span>
-                <div className={`text-xs font-mono font-bold mt-0.5 ${activePresetId === 'none' ? 'text-emerald-400' : 'text-rose-400'}`}>
-                  {activePreset.confidence}%
+                <span className="text-[9px] font-mono text-slate-500 uppercase tracking-wider">Model</span>
+                <div className={`text-xs font-mono font-bold mt-0.5 ${activePresetId === 'none' ? 'text-emerald-400' : 'text-amber-400'}`}>
+                  {modelStatus.name}
                 </div>
               </div>
             </div>
@@ -383,17 +430,69 @@ export default function BrainTumorModule({ activePresetId, onChangePreset, patie
               </div>
             </div>
 
+            <div className="rounded border border-slate-800/80 bg-slate-950/60 p-3 text-[10px] font-mono text-slate-400 uppercase tracking-wider">
+              <div className="mb-1 text-slate-500">MODEL VERSION</div>
+              <div className="text-slate-200">{modelStatus.version}</div>
+              <div className="mt-2 text-[9px] normal-case tracking-normal text-slate-400">{modelStatus.detail}</div>
+            </div>
+
             {/* Explanation box */}
             <div className="bg-slate-950/60 p-3 rounded border border-slate-800/80 text-[11px] text-slate-300 leading-relaxed font-sans">
               <p>{activePreset.description}</p>
             </div>
           </div>
 
+          {/* MRI AD Pipeline Result */}
+          <div className="rounded-xl border border-slate-800 bg-slate-950/80 p-4 space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <div>
+                <div className="text-[10px] font-mono uppercase tracking-wide text-slate-500">MRI AD Pipeline</div>
+                <div className="text-sm font-semibold text-slate-100">Segmentation + Explainability</div>
+              </div>
+              <div className="text-[10px] font-mono text-slate-400">{pipelineLoading ? 'Running...' : pipelineResult ? 'Ready' : 'Awaiting scan'}</div>
+            </div>
+            {pipelineError ? (
+              <div className="rounded-xl border border-rose-500/30 bg-rose-500/5 p-3 text-[11px] text-rose-200">{pipelineError}</div>
+            ) : pipelineResult ? (
+              <div className="space-y-3">
+                <div className="rounded-lg border border-slate-800 bg-slate-900 p-3">
+                  <div className="mb-2 text-[10px] font-mono uppercase tracking-wide text-slate-500">Overlay Preview</div>
+                  <img src={pipelineResult.overlay_image_data} alt="MRI segmentation overlay" className="w-full rounded-md border border-slate-800" />
+                </div>
+                <div className="grid gap-2 text-[10px] text-slate-300">
+                  <div className="rounded-lg bg-slate-900/80 p-3 border border-slate-800">
+                    <div className="font-semibold text-slate-100">Model confidence</div>
+                    <div className="mt-1 text-sm text-emerald-300">{(pipelineResult.confidence * 100).toFixed(1)}%</div>
+                  </div>
+                  <div className="rounded-lg bg-slate-900/80 p-3 border border-slate-800">
+                    <div className="font-semibold text-slate-100">Key explainability features</div>
+                    <ul className="mt-2 space-y-1 text-slate-400">
+                      {pipelineResult.feature_importance.slice(0, 3).map((item) => (
+                        <li key={item.feature} className="flex items-center justify-between gap-2 text-[11px]">
+                          <span>{item.feature}</span>
+                          <span className="text-slate-200">{item.importance.toFixed(3)}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                </div>
+                <div className="rounded-lg border border-slate-800 bg-slate-900/70 p-3 text-[10px] text-slate-400">
+                  <div className="font-semibold text-slate-100">Disclaimer</div>
+                  <p className="mt-2 leading-relaxed">{pipelineResult.disclaimer}</p>
+                </div>
+              </div>
+            ) : (
+              <div className="rounded-xl border border-dashed border-slate-800 p-3 text-[11px] text-slate-500">
+                Upload a NIfTI or DICOM scan and the dashboard will run the Phase 6 MRI AD pipeline to generate a segmentation overlay and explainability summary.
+              </div>
+            )}
+          </div>
+
           {/* Safety disclaimer banner */}
           <div className="flex items-start p-3 bg-rose-500/5 border border-rose-500/10 rounded-lg text-[10px] font-mono text-rose-300/80 leading-relaxed uppercase">
             <AlertTriangle className="w-3.5 h-3.5 mr-2 text-rose-400 flex-shrink-0 mt-0.5" />
             <span>
-              <strong>Research Use Only:</strong> No model endpoint is connected. Segmentation overlays are non-diagnostic placeholders until Task 7 clinical safety controls are implemented.
+              <strong>Research Use Only:</strong> No model endpoint is connected. Segmentation overlays are non-diagnostic placeholders until a versioned MRI inference endpoint is mounted.
             </span>
           </div>
           <div className="rounded-xl border border-slate-800 bg-slate-900/40 p-3 text-[10px] text-slate-400 font-mono">

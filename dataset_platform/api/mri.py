@@ -8,8 +8,14 @@ from sqlalchemy.orm import Session
 from dataset_platform.core.security import require_api_key
 from dataset_platform.database import SessionLocal
 from dataset_platform.mri.service import MRIPreprocessingService
+from dataset_platform.mri_ad.phase4.api import router as phase4_router
+from dataset_platform.mri_ad.phase5.api import router as phase5_router
+from dataset_platform.mri_ad.phase6.api import router as phase6_router
 
 router = APIRouter()
+router.include_router(phase4_router, prefix="/ad", tags=["mri-ad"])
+router.include_router(phase5_router, prefix="/ad", tags=["mri-ad-explainability"])
+router.include_router(phase6_router, prefix="/ad", tags=["mri-ad-pipeline"])
 
 
 def get_db():

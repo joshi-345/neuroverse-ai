@@ -9,8 +9,10 @@
   calibration, explainability, human review, and explicitly limits outputs to
   research/decision support rather than autonomous diagnosis.
 - The implemented clinical importer accepts tabular CSV data and stores a
-  schema, but no training dataset, prediction label, outcome horizon, cohort
-  definition, or approved clinical decision threshold is present.
+  schema, but no licensed real training dataset is bundled; synthetic data is
+  used for verification.
+- The MRI AD pipeline is implemented end to end for synthetic validation via
+  Phase 4/5/6 services and API endpoints.
 
 ## Explicit assumptions and safety boundary
 

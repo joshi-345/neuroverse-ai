@@ -49,6 +49,19 @@ export interface MriPreprocessResponse { job_id: UUID; status: string; profile?:
 export interface MriJob { job_id: UUID; status: string; profile?: string | null; metadata?: JsonObject | null; }
 export interface MriMetadata { job_id: UUID; subject_id?: string | null; session_id?: string | null; modality?: string | null; dimensions?: number[] | null; voxel_spacing?: number[] | null; affine?: number[][] | null; orientation?: string[] | null; }
 
+export interface MriAdPipelineResponse {
+  subject_id: string;
+  session_id?: string | null;
+  modality: string;
+  segmentation_path: string;
+  overlay_image_path: string;
+  overlay_image_data: string;
+  confidence: number;
+  feature_importance: { feature: string; importance: number }[];
+  region_metrics: { region: string; dice: number; volume: number }[];
+  disclaimer: string;
+}
+
 export interface StorageObject { id: UUID; dataset_id: UUID; version_id: UUID; modality: string; layer: string; file_type: string; disease_category?: string | null; license?: string | null; source?: string | null; citation?: string | null; checksum?: string | null; size_bytes: number; mime_type?: string | null; storage_path: string; validation_status: string; created_at: ISODateTime; updated_at: ISODateTime; }
 export interface StorageSearchResult { items: StorageObject[]; total: number; }
 export interface StorageUploadInput { file: File; dataset_id: UUID; version_id: UUID; modality: string; layer: string; file_type: string; disease_category?: string; license?: string; source?: string; citation?: string; [key: string]: unknown; }
@@ -95,7 +108,46 @@ export interface StorageStructure {
   [key: string]: JsonValue | undefined;
 }
 
-/* ── Error utility — replaces `catch (error: any)` patterns in UI code ── */
+export interface MlModelSummary {
+  id: UUID;
+  name: string;
+  version?: string | null;
+  status?: string | null;
+  description?: string | null;
+}
+
+export interface MlModelEvaluation {
+  model_id: UUID;
+  accuracy?: number;
+  calibration_points?: Array<{ expected: number; observed: number }>;
+  confusion_matrix?: { labels: string[]; matrix: number[][] };
+  feature_importance?: Array<{ feature: string; importance?: number | null }>;
+  metrics?: JsonObject;
+}
+
+export interface MlModelCard {
+  model_id: UUID;
+  description: string;
+  training_data_summary: string;
+  intended_use: string;
+  limitations: string;
+}
+
+export interface MlDataQualityIssue {
+  source: string;
+  severity: string;
+  message: string;
+}
+
+export interface MlExperimentRun {
+  id: UUID;
+  name: string;
+  status: string;
+  metrics: JsonObject;
+  created_at?: ISODateTime | null;
+}
+
+/* ── Error utility — replaces untyped error handling in UI code ── */
 
 export function isApiErrorPayload(value: unknown): value is ApiErrorPayload {
   if (!value || typeof value !== "object") return false;

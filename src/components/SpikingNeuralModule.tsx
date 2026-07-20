@@ -3,6 +3,7 @@ import { Cpu } from 'lucide-react';
 import { SpikingNeuralMetrics } from '../types';
 import ModulePanel from './ui/ModulePanel';
 import ModuleHeader from './ui/ModuleHeader';
+import ClinicalSafetyBanner from './ui/ClinicalSafetyBanner';
 
 interface Neuron {
   x: number;
@@ -18,11 +19,16 @@ export default function SpikingNeuralModule() {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const animationRef = useRef<number | null>(null);
   const neuronsRef = useRef<Neuron[]>([]);
-  
-  // Simulated stats
-  const metrics: SpikingNeuralMetrics = isAbnormal
-    ? { firingRateHz: 92, burstRatio: 85, syncIndex: 0.94, isAbnormal: true, neuronCount: 32 }
-    : { firingRateHz: 18, burstRatio: 4, syncIndex: 0.11, isAbnormal: false, neuronCount: 32 };
+  const [acknowledged, setAcknowledged] = useState(false);
+  const [modelStatus] = useState({ name: 'Spiking neural emulator', version: 'not connected', detail: 'No versioned neural inference endpoint mounted' });
+
+  const metrics: SpikingNeuralMetrics = {
+    firingRateHz: 0,
+    burstRatio: 0,
+    syncIndex: 0,
+    isAbnormal: false,
+    neuronCount: 0
+  };
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -36,17 +42,16 @@ export default function SpikingNeuralModule() {
     };
     resizeCanvas();
 
-    // Initialize 32 neurons with random coordinates and random synapses
     const count = 32;
     const neurons: Neuron[] = [];
     for (let i = 0; i < count; i++) {
       neurons.push({
         id: i,
-        x: Math.random() * (canvas.width - 40) + 20,
-        y: Math.random() * (canvas.height - 40) + 20,
+        x: 20 + (i % 8) * 40,
+        y: 20 + Math.floor(i / 8) * 40,
         spikeTime: 0,
         connections: [],
-        charge: Math.random() * 50
+        charge: 20
       });
     }
 
@@ -82,13 +87,7 @@ export default function SpikingNeuralModule() {
         for (const targetIdx of source.connections) {
           const target = nList[targetIdx];
           
-          // Draw synapses glowing based on activity
-          ctx.strokeStyle = isAbnormal ? '#ef4444' : '#1e293b'; // red or slate-800
-          if (!isAbnormal) {
-            // Slight gradient for active firing paths
-            const isActive = Math.random() < 0.05;
-            ctx.strokeStyle = isActive ? '#10b981' : '#334155';
-          }
+          ctx.strokeStyle = '#334155';
           ctx.beginPath();
           ctx.moveTo(source.x, source.y);
           ctx.lineTo(target.x, target.y);
@@ -105,34 +104,11 @@ export default function SpikingNeuralModule() {
         }
       }
 
-      // Update membrane potentials & draw cells
-      for (let i = 0; i < nList.length; i++) {
-        const n = nList[i];
-        
-        // Simulating voltage charge build up
-        if (isAbnormal) {
-          // Synchronous periodic discharge
-          const wave = Math.sin(tick * 0.15);
-          if (wave > 0.8) {
-            n.charge = 100; // Trigger spike!
-            n.spikeTime = tick;
-          } else {
-            n.charge = Math.max(0, wave * 60 + 30);
-          }
-        } else {
-          // Asynchronous resting state
-          n.charge += Math.random() * 3;
-          if (n.charge > 95) {
-            n.charge = 0;
-            n.spikeTime = tick; // Spike!
-          }
-        }
-
-        // Draw neuron cell body
-        const isSpiking = (tick - n.spikeTime) < 4;
-        const color = isAbnormal 
-          ? (isSpiking ? '#f87171' : '#be123c') 
-          : (isSpiking ? '#34d399' : '#047857'); // bright/dark red or bright/dark green
+for (let i = 0; i < nList.length; i++) {
+          const n = nList[i];
+          n.charge = Math.max(0, n.charge - 0.5);
+          const isSpiking = (tick - n.spikeTime) < 4;
+          const color = isSpiking ? '#64748b' : '#0f172a';
 
         ctx.fillStyle = color;
         ctx.beginPath();
@@ -172,20 +148,25 @@ export default function SpikingNeuralModule() {
       />
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 flex-1">
+        <div className="lg:col-span-12">
+          <ClinicalSafetyBanner
+            modelName={modelStatus.name}
+            modelVersion={modelStatus.version}
+            status={modelStatus.detail}
+            uncertainty="Neural firing metrics are informational only and are not used for diagnosis."
+            abstention="No clinical interpretation or intervention is derived from this view."
+            showAcknowledgement
+            acknowledged={acknowledged}
+            onAcknowledgementChange={setAcknowledged}
+          />
+        </div>
         {/* Left Column: Cellular firing network */}
         <div className="lg:col-span-7 flex flex-col justify-between bg-slate-950/50 p-4 rounded-xl border border-slate-800/60">
           <div className="flex items-center justify-between mb-2">
             <span className="text-[10px] font-mono text-slate-400 uppercase tracking-wider">Live Action Potential Propagation</span>
-            <button 
-              onClick={() => setIsAbnormal(!isAbnormal)}
-              className={`text-[9px] font-mono px-3 py-1.5 rounded border transition-all cursor-pointer uppercase tracking-wider ${
-                isAbnormal 
-                  ? 'bg-rose-500/10 border-rose-500/30 text-rose-400 hover:bg-rose-500/20 font-bold' 
-                  : 'bg-emerald-500/10 border-emerald-500/30 text-emerald-400 hover:bg-emerald-500/20 font-bold'
-              }`}
-            >
-              Mode: {isAbnormal ? 'Epileptic Bursting' : 'Normal Poisson'}
-            </button>
+            <div className="text-[9px] font-mono px-3 py-1.5 rounded border border-slate-800 bg-slate-900/60 text-slate-400 uppercase tracking-wider">
+              Model unavailable
+            </div>
           </div>
 
           <div className="relative bg-slate-950 rounded-lg overflow-hidden border border-slate-900 flex-1 min-h-[180px] flex items-center justify-center">
@@ -224,10 +205,7 @@ export default function SpikingNeuralModule() {
             </div>
 
             <div className="bg-slate-950/60 p-3 rounded text-[11px] text-slate-300 leading-relaxed border border-slate-800/80 font-sans">
-              {isAbnormal 
-                ? 'Clinical Indication: Severe rhythmic, synchronous firing. Action potential propagation speed is saturated, resembling seizure-onset paroxysmal depolarization shifts.'
-                : 'Clinical Indication: Normal Poisson-distributed, sparse resting activity. Action potentials are balanced by normal local interneuron inhibitory feedback.'
-              }
+              The neural metrics panel is intentionally disconnected from live inference until a versioned backend endpoint is available.
             </div>
           </div>
         </div>

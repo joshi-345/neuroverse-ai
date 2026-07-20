@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { jsPDF } from 'jspdf';
 import { 
   Send, 
@@ -19,8 +19,11 @@ import {
   ListFilter
 } from 'lucide-react';
 import { PatientProfile, ChatMessage, NeurodegenerativeRiskInputs, SessionContext } from '../types';
+import { getErrorMessage } from '../api/types';
+import { validatePatientProfile, validateNeurodegenerativeRiskInputs, type ClinicalValidationIssue } from '../lib/clinicalValidation';
 import ModulePanel from './ui/ModulePanel';
 import ModuleHeader from './ui/ModuleHeader';
+import ClinicalSafetyBanner from './ui/ClinicalSafetyBanner';
 import { postJson } from '../lib/api';
 
 interface WorkspaceModuleProps {
@@ -188,12 +191,27 @@ How can I assist you with clinical evaluation, differential diagnosis, or therap
   const [isReportLoading, setIsReportLoading] = useState(false);
   const [reportStatus, setReportStatus] = useState('');
   const [copyStatus, setCopyStatus] = useState(false);
+  const [acknowledged, setAcknowledged] = useState(false);
+  const [patientErrors, setPatientErrors] = useState<ClinicalValidationIssue[]>(() => validatePatientProfile(patient));
+  const [neuroErrors, setNeuroErrors] = useState<ClinicalValidationIssue[]>(() => validateNeurodegenerativeRiskInputs(neurodegenerativeInputs));
+  const [submissionError, setSubmissionError] = useState<string | null>(null);
+
+  useEffect(() => {
+    setPatientErrors(validatePatientProfile(patient));
+  }, [patient]);
+
+  useEffect(() => {
+    setNeuroErrors(validateNeurodegenerativeRiskInputs(neurodegenerativeInputs));
+  }, [neurodegenerativeInputs]);
 
   // Apply a clinical preset and update both App-level state objects
   const applyPreset = (idx: number) => {
     const selected = CLINICAL_PRESETS[idx];
     onChangePatient(selected.patient);
     onChangeNeurodegenerativeInputs(selected.neuro);
+    setPatientErrors(validatePatientProfile(selected.patient));
+    setNeuroErrors(validateNeurodegenerativeRiskInputs(selected.neuro));
+    setSubmissionError(null);
     
     // Add assistant prompt notification
     const notification: ChatMessage = {
@@ -210,6 +228,15 @@ How can I assist you with clinical evaluation, differential diagnosis, or therap
     e.preventDefault();
     if (!inputMessage.trim() || isChatLoading) return;
 
+    const nextPatientErrors = validatePatientProfile(patient);
+    const nextNeuroErrors = validateNeurodegenerativeRiskInputs(neurodegenerativeInputs);
+    setPatientErrors(nextPatientErrors);
+    setNeuroErrors(nextNeuroErrors);
+    if (nextPatientErrors.length > 0 || nextNeuroErrors.length > 0) {
+      setSubmissionError('Please correct the highlighted clinical validation issues before submitting a request.');
+      return;
+    }
+
     const userMsg: ChatMessage = {
       id: Date.now().toString(),
       sender: 'user',
@@ -223,6 +250,7 @@ How can I assist you with clinical evaluation, differential diagnosis, or therap
     setIsChatLoading(true);
 
     try {
+      setSubmissionError(null);
       const data = await postJson<{ text: string }>(
         '/api/chat',
         {
@@ -243,7 +271,8 @@ How can I assist you with clinical evaluation, differential diagnosis, or therap
       };
       setMessages(prev => [...prev, assistantMsg]);
     } catch (error: unknown) {
-      const msg = error instanceof Error ? error.message : 'Failed to communicate with AI model. Please verify your Gemini API key.';
+      const msg = getErrorMessage(error);
+      setSubmissionError(msg);
       setMessages(prev => [
         ...prev,
         {
@@ -260,6 +289,20 @@ How can I assist you with clinical evaluation, differential diagnosis, or therap
 
   // Generate Report from Express server-side Gemini endpoint
   const handleGenerateReport = async () => {
+    const nextPatientErrors = validatePatientProfile(patient);
+    const nextNeuroErrors = validateNeurodegenerativeRiskInputs(neurodegenerativeInputs);
+    setPatientErrors(nextPatientErrors);
+    setNeuroErrors(nextNeuroErrors);
+    if (nextPatientErrors.length > 0 || nextNeuroErrors.length > 0) {
+      setSubmissionError('Please correct the highlighted clinical validation issues before generating a report.');
+      return;
+    }
+
+    if (!acknowledged) {
+      setReport('### ⚠️ Action Blocked\n\nClinician acknowledgement is required before report generation can proceed.');
+      return;
+    }
+
     setIsReportLoading(true);
     setReport(null);
     setReportStatus('Compiling active EHR and neuro-imaging segmentation parameters...');
@@ -281,6 +324,7 @@ How can I assist you with clinical evaluation, differential diagnosis, or therap
     }, 1200);
 
     try {
+      setSubmissionError(null);
       const data = await postJson<{ report: string }>(
         '/api/generate-report',
         {
@@ -297,7 +341,8 @@ How can I assist you with clinical evaluation, differential diagnosis, or therap
       setReport(data.report);
     } catch (error: unknown) {
       clearInterval(interval);
-      const msg = error instanceof Error ? error.message : 'An error occurred during report generation. Make sure the server has a valid Gemini API Key.';
+      const msg = getErrorMessage(error);
+      setSubmissionError(msg);
       setReport(`### ⚠️ Generation Failed\n\n${msg}`);
     } finally {
       setIsReportLoading(false);
@@ -334,7 +379,7 @@ How can I assist you with clinical evaluation, differential diagnosis, or therap
   };
 
   const handleDownloadWord = () => {
-    if (!report) return;
+    if (!report || !acknowledged) return;
     
     // Create simple HTML structure for Word
     const htmlContent = `
@@ -364,7 +409,7 @@ How can I assist you with clinical evaluation, differential diagnosis, or therap
   };
 
   const handleDownloadPDF = () => {
-    if (!report) return;
+    if (!report || !acknowledged) return;
     const doc = new jsPDF();
     
     const margin = 15;
@@ -392,7 +437,7 @@ How can I assist you with clinical evaluation, differential diagnosis, or therap
   };
 
   const handleCopyReport = () => {
-    if (!report) return;
+    if (!report || !acknowledged) return;
     navigator.clipboard.writeText(report);
     setCopyStatus(true);
     setTimeout(() => setCopyStatus(false), 2000);
@@ -463,12 +508,31 @@ How can I assist you with clinical evaluation, differential diagnosis, or therap
 
       {/* Main Tab Stage */}
       <div className="flex-1 flex flex-col justify-between min-h-[460px]">
+        <div className="mb-4">
+          <ClinicalSafetyBanner
+            modelName="workspace assistant"
+            modelVersion="not connected"
+            status="Report and treatment simulation outputs are research-only placeholders."
+            uncertainty="Medication and treatment effects are not validated clinical rules and should not be acted upon."
+            abstention="Export, copy, or downstream action is blocked until clinician acknowledgement is provided."
+            showAcknowledgement
+            acknowledged={acknowledged}
+            onAcknowledgementChange={setAcknowledged}
+          />
+        </div>
         
         {/* TAB 1: EHR & BIOMETRICS DOSSIER */}
         {activeWorkspaceTab === 'ehr' && (
           <div className="space-y-4 animate-fadeIn flex-1 flex flex-col justify-between">
             
             {/* Presets Grid */}
+            {submissionError && (
+              <div className="rounded border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-[10px] font-mono text-rose-200">
+                <div className="font-semibold uppercase tracking-wider">Backend validation error</div>
+                <div className="mt-1">{submissionError}</div>
+              </div>
+            )}
+
             <div className="space-y-1.5">
               <label className="text-[10px] font-mono text-slate-400 uppercase tracking-wider flex items-center gap-1">
                 <ListFilter className="w-3 h-3 text-amber-400" /> Quick-Load Patient Case Templates
@@ -499,7 +563,11 @@ How can I assist you with clinical evaluation, differential diagnosis, or therap
                   <label className="text-slate-500 text-[9px]">REGISTRY ID</label>
                   <input 
                     type="text" value={patient.id} 
-                    onChange={(e) => onChangePatient({ ...patient, id: e.target.value })}
+                    onChange={(e) => {
+                      const nextPatient = { ...patient, id: e.target.value };
+                      onChangePatient(nextPatient);
+                      setPatientErrors(validatePatientProfile(nextPatient));
+                    }}
                     className="bg-slate-900 border border-slate-800 rounded px-2 py-1 text-slate-200 focus:outline-none w-full text-[10px]"
                   />
                 </div>
@@ -510,7 +578,11 @@ How can I assist you with clinical evaluation, differential diagnosis, or therap
                     <User className="w-3 h-3 text-slate-400 mr-1.5" />
                     <input 
                       type="text" value={patient.name} 
-                      onChange={(e) => onChangePatient({ ...patient, name: e.target.value })}
+                      onChange={(e) => {
+                        const nextPatient = { ...patient, name: e.target.value };
+                        onChangePatient(nextPatient);
+                        setPatientErrors(validatePatientProfile(nextPatient));
+                      }}
                       className="bg-transparent border-none text-slate-200 focus:outline-none w-full p-0 text-[10px]"
                     />
                   </div>
@@ -522,8 +594,12 @@ How can I assist you with clinical evaluation, differential diagnosis, or therap
                     type="number" value={patient.age} 
                     onChange={(e) => {
                       const ageVal = parseInt(e.target.value) || 0;
-                      onChangePatient({ ...patient, age: ageVal });
-                      onChangeNeurodegenerativeInputs({ ...neurodegenerativeInputs, age: ageVal });
+                      const nextPatient = { ...patient, age: ageVal };
+                      const nextNeuro = { ...neurodegenerativeInputs, age: ageVal };
+                      onChangePatient(nextPatient);
+                      onChangeNeurodegenerativeInputs(nextNeuro);
+                      setPatientErrors(validatePatientProfile(nextPatient));
+                      setNeuroErrors(validateNeurodegenerativeRiskInputs(nextNeuro));
                     }}
                     className="bg-slate-900 border border-slate-800 rounded px-2 py-1 text-slate-200 focus:outline-none w-full text-[10px]"
                   />
@@ -567,9 +643,13 @@ How can I assist you with clinical evaluation, differential diagnosis, or therap
                   <label className="text-slate-500 text-[9px]">BLOOD PRESSURE</label>
                   <input 
                     type="text" value={patient.bloodPressure} 
-                    onChange={(e) => onChangePatient({ ...patient, bloodPressure: e.target.value })}
+                    onChange={(e) => {
+                      const nextPatient = { ...patient, bloodPressure: e.target.value };
+                      onChangePatient(nextPatient);
+                      setPatientErrors(validatePatientProfile(nextPatient));
+                    }}
                     className="bg-slate-900 border border-slate-800 rounded px-2 py-1 text-slate-200 focus:outline-none w-full text-[10px]"
-                    placeholder="e.g. 120/80"
+                    placeholder="e.g. 120/80 mmHg or 16.0/10.6 kPa"
                   />
                 </div>
 
@@ -581,7 +661,11 @@ How can I assist you with clinical evaluation, differential diagnosis, or therap
                   </label>
                   <input 
                     type="range" min="40" max="130" value={patient.restingHr} 
-                    onChange={(e) => onChangePatient({ ...patient, restingHr: parseInt(e.target.value) || 60 })}
+                    onChange={(e) => {
+                      const nextPatient = { ...patient, restingHr: parseInt(e.target.value) || 60 };
+                      onChangePatient(nextPatient);
+                      setPatientErrors(validatePatientProfile(nextPatient));
+                    }}
                     className="w-full h-1 bg-slate-900 rounded appearance-none cursor-pointer accent-amber-500"
                   />
                 </div>
@@ -594,7 +678,11 @@ How can I assist you with clinical evaluation, differential diagnosis, or therap
                   </label>
                   <input 
                     type="range" min="10" max="30" value={neurodegenerativeInputs.mmse} 
-                    onChange={(e) => onChangeNeurodegenerativeInputs({ ...neurodegenerativeInputs, mmse: parseInt(e.target.value) || 20 })}
+                    onChange={(e) => {
+                      const nextNeuro = { ...neurodegenerativeInputs, mmse: parseInt(e.target.value) || 20 };
+                      onChangeNeurodegenerativeInputs(nextNeuro);
+                      setNeuroErrors(validateNeurodegenerativeRiskInputs(nextNeuro));
+                    }}
                     className="w-full h-1 bg-slate-900 rounded appearance-none cursor-pointer accent-amber-500"
                   />
                 </div>
@@ -607,7 +695,11 @@ How can I assist you with clinical evaluation, differential diagnosis, or therap
                   </label>
                   <input 
                     type="range" min="10" max="30" value={neurodegenerativeInputs.moca} 
-                    onChange={(e) => onChangeNeurodegenerativeInputs({ ...neurodegenerativeInputs, moca: parseInt(e.target.value) || 20 })}
+                    onChange={(e) => {
+                      const nextNeuro = { ...neurodegenerativeInputs, moca: parseInt(e.target.value) || 20 };
+                      onChangeNeurodegenerativeInputs(nextNeuro);
+                      setNeuroErrors(validateNeurodegenerativeRiskInputs(nextNeuro));
+                    }}
                     className="w-full h-1 bg-slate-900 rounded appearance-none cursor-pointer accent-amber-500"
                   />
                 </div>
@@ -618,19 +710,35 @@ How can I assist you with clinical evaluation, differential diagnosis, or therap
                 <label className="text-slate-500 text-[9px]">ACTIVE MEDICATIONS</label>
                 <input 
                   type="text" value={patient.medications} 
-                  onChange={(e) => onChangePatient({ ...patient, medications: e.target.value })}
+                  onChange={(e) => {
+                    const nextPatient = { ...patient, medications: e.target.value };
+                    onChangePatient(nextPatient);
+                    setPatientErrors(validatePatientProfile(nextPatient));
+                  }}
                   className="bg-slate-900 border border-slate-800 rounded px-2 py-1 text-slate-200 focus:outline-none w-full text-[10px]"
                   placeholder="e.g. Donepezil 10mg, Memantine"
                 />
               </div>
             </div>
 
+            {patientErrors.length > 0 && (
+              <div className="rounded border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-[10px] font-mono text-amber-200">
+                {patientErrors.map((issue) => (
+                  <div key={issue.field} className="mt-1 first:mt-0">• {issue.message}</div>
+                ))}
+              </div>
+            )}
+
             {/* Clinical Symptoms Summary */}
             <div className="bg-slate-950 p-3.5 rounded-xl border border-slate-800/80 space-y-1">
               <label className="text-[10px] font-mono text-slate-400 uppercase block tracking-wider">Physical Symptoms & Case History Notes</label>
               <textarea
                 value={patient.clinicalNotes}
-                onChange={(e) => onChangePatient({ ...patient, clinicalNotes: e.target.value })}
+                onChange={(e) => {
+                  const nextPatient = { ...patient, clinicalNotes: e.target.value };
+                  onChangePatient(nextPatient);
+                  setPatientErrors(validatePatientProfile(nextPatient));
+                }}
                 rows={2}
                 className="w-full bg-slate-900 border border-slate-800 rounded p-2 text-[10px] font-mono text-slate-200 focus:outline-none focus:border-slate-700 resize-none"
                 placeholder="Type real-time symptoms or clinical findings..."
@@ -763,19 +871,22 @@ How can I assist you with clinical evaluation, differential diagnosis, or therap
               <div className="flex gap-2 text-xs font-mono">
                 <button 
                   onClick={handleDownloadPDF}
-                  className="flex-1 py-2 px-3 bg-slate-900 hover:bg-slate-800 border border-slate-800 rounded text-slate-300 flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                  disabled={!acknowledged}
+                  className="flex-1 py-2 px-3 bg-slate-900 hover:bg-slate-800 border border-slate-800 rounded text-slate-300 flex items-center justify-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                 >
                   <Download className="w-3.5 h-3.5" /> PDF
                 </button>
                 <button 
                   onClick={handleDownloadWord}
-                  className="flex-1 py-2 px-3 bg-slate-900 hover:bg-slate-800 border border-slate-800 rounded text-slate-300 flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                  disabled={!acknowledged}
+                  className="flex-1 py-2 px-3 bg-slate-900 hover:bg-slate-800 border border-slate-800 rounded text-slate-300 flex items-center justify-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                 >
                   <Download className="w-3.5 h-3.5" /> Word
                 </button>
                 <button 
                   onClick={handleCopyReport}
-                  className="flex-1 py-2 px-3 bg-slate-900 hover:bg-slate-800 border border-slate-800 rounded text-slate-300 flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                  disabled={!acknowledged}
+                  className="flex-1 py-2 px-3 bg-slate-900 hover:bg-slate-800 border border-slate-800 rounded text-slate-300 flex items-center justify-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                 >
                   <Clipboard className="w-3.5 h-3.5" /> {copyStatus ? 'Copied!' : 'Copy'}
                 </button>
@@ -796,7 +907,7 @@ How can I assist you with clinical evaluation, differential diagnosis, or therap
           <div className="bg-slate-950 rounded-xl border border-slate-800/80 p-4 flex flex-col flex-1 min-h-[460px]">
             <span className="text-[10px] font-mono text-slate-400 uppercase mb-4 block border-b border-slate-900 pb-1.5 flex items-center justify-between">
               <span>Predictive Treatment Simulator</span>
-              <span className="text-amber-500 text-[9px]"><Sparkles className="w-3 h-3 inline mr-1" /> AI Projected</span>
+              <span className="text-amber-500 text-[9px]"><Sparkles className="w-3 h-3 inline mr-1" /> Model unavailable</span>
             </span>
 
             <div className="space-y-6 flex-1">
@@ -836,58 +947,15 @@ How can I assist you with clinical evaluation, differential diagnosis, or therap
 
               <div className="border-t border-slate-800/80 pt-4 space-y-4">
                 <h4 className="text-[10px] font-mono text-slate-500 uppercase">Projected Clinical Outcomes (T+30 Days)</h4>
-                
-                <div className="grid grid-cols-2 gap-4">
-                  <div className="bg-slate-900/60 rounded-xl p-4 border border-slate-800">
-                    <span className="block text-[9px] text-slate-500 font-mono uppercase mb-1">Tremor Frequency</span>
-                    <div className="flex items-baseline gap-2">
-                      <span className="text-xl font-bold text-slate-200">
-                        {Math.max(0, neurodegenerativeInputs.tremorFrequency - (simulationDosage / 100) * (simulatedDrug === 'Levodopa' ? 4.0 : 0.5)).toFixed(1)}
-                      </span>
-                      <span className="text-[10px] text-slate-500">Hz</span>
-                    </div>
-                    <span className="text-[9px] text-emerald-400/80 block mt-1">
-                      Baseline: {neurodegenerativeInputs.tremorFrequency} Hz
-                    </span>
+                <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-4 text-[11px] text-slate-300 leading-relaxed font-sans">
+                  <p className="mb-2">Live treatment projections are unavailable until a versioned treatment-response inference endpoint is connected.</p>
+                  <div className="rounded border border-slate-800 bg-slate-950/60 px-3 py-2 text-[10px] font-mono text-slate-400 uppercase tracking-wider">
+                    <div>Model: treatment-response predictor</div>
+                    <div>Version: not connected</div>
+                    <div className="mt-1 normal-case tracking-normal text-slate-500">No backend endpoint is currently mounted for these patient-level projections.</div>
                   </div>
-
-                  <div className="bg-slate-900/60 rounded-xl p-4 border border-slate-800">
-                    <span className="block text-[9px] text-slate-500 font-mono uppercase mb-1">MMSE Score</span>
-                    <div className="flex items-baseline gap-2">
-                      <span className="text-xl font-bold text-slate-200">
-                        {Math.min(30, neurodegenerativeInputs.mmse + Math.round((simulationDosage / 100) * (simulatedDrug === 'Donepezil' || simulatedDrug === 'Memantine' ? 3 : 0)))}
-                      </span>
-                      <span className="text-[10px] text-slate-500">/ 30</span>
-                    </div>
-                    <span className="text-[9px] text-emerald-400/80 block mt-1">
-                      Baseline: {neurodegenerativeInputs.mmse}
-                    </span>
-                  </div>
-
-                  <div className="bg-slate-900/60 rounded-xl p-4 border border-slate-800">
-                    <span className="block text-[9px] text-slate-500 font-mono uppercase mb-1">Gait Speed</span>
-                    <div className="flex items-baseline gap-2">
-                      <span className="text-xl font-bold text-slate-200">
-                        {(neurodegenerativeInputs.gaitSpeed + (simulationDosage / 100) * (simulatedDrug === 'Levodopa' ? 0.3 : 0.05)).toFixed(2)}
-                      </span>
-                      <span className="text-[10px] text-slate-500">m/s</span>
-                    </div>
-                    <span className="text-[9px] text-emerald-400/80 block mt-1">
-                      Baseline: {neurodegenerativeInputs.gaitSpeed} m/s
-                    </span>
-                  </div>
-
-                  <div className="bg-slate-900/60 rounded-xl p-4 border border-slate-800">
-                    <span className="block text-[9px] text-slate-500 font-mono uppercase mb-1">MoCA Score</span>
-                    <div className="flex items-baseline gap-2">
-                      <span className="text-xl font-bold text-slate-200">
-                        {Math.min(30, neurodegenerativeInputs.moca + Math.round((simulationDosage / 100) * (simulatedDrug === 'Donepezil' || simulatedDrug === 'Memantine' ? 2 : 0)))}
-                      </span>
-                      <span className="text-[10px] text-slate-500">/ 30</span>
-                    </div>
-                    <span className="text-[9px] text-emerald-400/80 block mt-1">
-                      Baseline: {neurodegenerativeInputs.moca}
-                    </span>
+                  <div className="mt-3 rounded border border-amber-500/20 bg-amber-500/10 px-3 py-2 text-[10px] text-amber-200">
+                    Contraindication check: not available. A real clinical rules engine is required before any medication recommendation can be considered safe.
                   </div>
                 </div>
               </div>

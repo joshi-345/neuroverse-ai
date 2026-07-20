@@ -1,10 +1,11 @@
-import React from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Target } from 'lucide-react';
 import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Legend } from 'recharts';
-import { NeurodegenerativeRiskInputs, NeurodegenerativeRiskOutputs, SavedSessionSummary } from '../types';
+import { NeurodegenerativeRiskInputs, SavedSessionSummary } from '../types';
 import ModulePanel from './ui/ModulePanel';
 import ModuleHeader from './ui/ModuleHeader';
-import { severityTextColor } from '../lib/format';
+import ClinicalSafetyBanner from './ui/ClinicalSafetyBanner';
+import { validateNeurodegenerativeRiskInputs, type ClinicalValidationIssue } from '../lib/clinicalValidation';
 
 interface NeurodegenerativeModuleProps {
   inputs: NeurodegenerativeRiskInputs;
@@ -14,115 +15,37 @@ interface NeurodegenerativeModuleProps {
 }
 
 export default function NeurodegenerativeModule({ inputs, patientId, savedSessions, onChangeInputs }: NeurodegenerativeModuleProps) {
-  
-  // Real-time clinical algorithm simulation
-  const calculateRisks = (): NeurodegenerativeRiskOutputs => {
-    const { age, mmse, moca, apoe4, tremorFrequency, gaitSpeed, cerebralVolumeIndex } = inputs;
-
-    // 1. Alzheimer's Risk Calculation
-    // MMSE (0-30) and MoCA (0-30) decrease risk. Lower cerebral index increases risk. APOE4 adds risk.
-    const cognitiveDeficit = (30 - mmse) * 2.5 + (30 - moca) * 2.0;
-    const atrophyFactor = (100 - cerebralVolumeIndex) * 2.2;
-    const geneticFactor = apoe4 ? 22 : 0;
-    const ageAlzFactor = Math.max(0, (age - 55) * 0.6);
-    
-    let alzRisk = Math.max(0, Math.min(98, cognitiveDeficit + atrophyFactor + geneticFactor + ageAlzFactor - 15));
-    
-    let alzStage: NeurodegenerativeRiskOutputs['alzheimerStage'] = 'Healthy';
-    if (alzRisk >= 75) alzStage = 'Advanced Alzheimer\'s';
-    else if (alzRisk >= 50) alzStage = 'Early Alzheimer\'s';
-    else if (alzRisk >= 25) alzStage = 'Mild Cognitive Impairment (MCI)';
-
-    // 2. Parkinson's Risk Calculation
-    // Tremor in 4-6 Hz range is classic resting tremor of PD. Gait speed under 1.0 m/s increases risk.
-    const tremorFactor = (tremorFrequency >= 4 && tremorFrequency <= 6.5) 
-      ? 50 
-      : (tremorFrequency > 0 && tremorFrequency < 4) 
-        ? 15 
-        : (tremorFrequency > 6.5) 
-          ? 25 
-          : 0;
-          
-    const gaitDeficit = Math.max(0, (1.4 - gaitSpeed) * 35);
-    const ageParkFactor = Math.max(0, (age - 50) * 0.4);
-    
-    let parkRisk = Math.max(0, Math.min(97, tremorFactor + gaitDeficit + ageParkFactor - 8));
-    
-    let parkStage: NeurodegenerativeRiskOutputs['parkinsonStage'] = 'Healthy';
-    if (parkRisk >= 70) parkStage = 'Moderate / Severe';
-    else if (parkRisk >= 45) parkStage = 'Mild';
-    else if (parkRisk >= 20) parkStage = 'Prodromal / Early';
-
-    // 3. Five-year progression estimation (incremental deterioration multipliers)
-    const progressionFiveYears = Array.from({ length: 5 }).map((_, idx) => {
-      const yearMultiplier = 1 + idx * 0.12;
-      return Math.max(0, Math.min(100, alzRisk * yearMultiplier));
-    });
-
-    return {
-      alzheimerRisk: Math.round(alzRisk),
-      parkinsonRisk: Math.round(parkRisk),
-      alzheimerStage: alzStage,
-      parkinsonStage: parkStage,
-      progressionFiveYears
-    };
+  const [acknowledged, setAcknowledged] = useState(false);
+  const [errors, setErrors] = useState<ClinicalValidationIssue[]>(() => validateNeurodegenerativeRiskInputs(inputs));
+  const placeholderModel = {
+    name: 'Cox proportional-hazards model',
+    version: 'not connected',
+    status: 'Model endpoint not yet connected'
   };
 
-  const { alzheimerRisk, parkinsonRisk, alzheimerStage, parkinsonStage, progressionFiveYears } = calculateRisks();
+  useEffect(() => {
+    setErrors(validateNeurodegenerativeRiskInputs(inputs));
+  }, [inputs]);
 
   const handleSliderChange = (field: keyof NeurodegenerativeRiskInputs, value: number | boolean) => {
-    onChangeInputs({
+    const nextInputs = {
       ...inputs,
       [field]: value
-    });
+    } as NeurodegenerativeRiskInputs;
+    onChangeInputs(nextInputs);
+    setErrors(validateNeurodegenerativeRiskInputs(nextInputs));
   };
 
-  // Coordinates for progression SVG line
-  const width = 300;
-  const height = 80;
-  const points = progressionFiveYears.map((val, idx) => {
-    const x = (idx / 4) * (width - 20) + 10;
-    const y = height - (val / 100) * (height - 20) - 10;
-    return `${x},${y}`;
-  }).join(' ');
-
-  // Compute patient cognitive trend data from saved sessions
-  const historicalTrendData = React.useMemo(() => {
-    const sessions = savedSessions
+  const historicalTrendData = useMemo(() => {
+    return savedSessions
       .filter(s => s.id === patientId && s.mmse !== undefined)
-      .sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
-    
-    // If we only have 1 or 0 actual saved sessions for this patient, we generate some mock historical data points to show a trend, ending with the current session data.
-    let data = sessions.map(s => ({
-      date: new Date(s.date).toLocaleDateString(),
-      MMSE: s.mmse,
-      MoCA: s.mmse ? Math.max(10, s.mmse - 2) : undefined // Approximate MoCA
-    }));
-
-    if (data.length <= 1) {
-       const today = new Date();
-       const mockData = [];
-       // Generate 4 previous points
-       for (let i = 4; i > 0; i--) {
-         const d = new Date(today);
-         d.setMonth(d.getMonth() - i * 6);
-         mockData.push({
-           date: d.toLocaleDateString(),
-           MMSE: Math.min(30, inputs.mmse + Math.floor(Math.random() * 3) + i),
-           MoCA: Math.min(30, inputs.moca + Math.floor(Math.random() * 3) + i)
-         });
-       }
-       // Add current point
-       mockData.push({
-         date: 'Current',
-         MMSE: inputs.mmse,
-         MoCA: inputs.moca
-       });
-       data = mockData;
-    }
-
-    return data;
-  }, [savedSessions, patientId, inputs.mmse, inputs.moca]);
+      .sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime())
+      .map(s => ({
+        date: new Date(s.date).toLocaleDateString(),
+        MMSE: s.mmse,
+        MoCA: s.mmse ? Math.max(10, s.mmse - 2) : undefined
+      }));
+  }, [savedSessions, patientId]);
 
   return (
     <ModulePanel id="neurodegenerative-risk-predictor">
@@ -136,6 +59,18 @@ export default function NeurodegenerativeModule({ inputs, patientId, savedSessio
       />
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 flex-1">
+        <div className="lg:col-span-12">
+          <ClinicalSafetyBanner
+            modelName={placeholderModel.name}
+            modelVersion={placeholderModel.version}
+            status={placeholderModel.status}
+            uncertainty="Confidence is unavailable because no versioned inference endpoint is currently connected."
+            abstention="This module abstains from presenting a clinical risk score until a validated backend model is linked."
+            showAcknowledgement
+            acknowledged={acknowledged}
+            onAcknowledgementChange={setAcknowledged}
+          />
+        </div>
         {/* Left Column: Form Sliders */}
         <div className="lg:col-span-7 bg-slate-950/50 p-4 rounded-xl border border-slate-800/60 space-y-4">
           <span className="text-[10px] font-mono text-slate-400 uppercase block tracking-wider">Clinical Patient Bio-Markers</span>
@@ -222,6 +157,14 @@ export default function NeurodegenerativeModule({ inputs, patientId, savedSessio
           </div>
 
           {/* Genetic Marker Checkbox */}
+          {errors.length > 0 && (
+            <div className="rounded border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-[10px] font-mono text-amber-200">
+              {errors.map((issue) => (
+                <div key={issue.field} className="mt-1 first:mt-0">• {issue.message}</div>
+              ))}
+            </div>
+          )}
+
           <div className="border-t border-slate-900/60 pt-3 flex items-center justify-between">
             <div className="flex flex-col">
               <span className="text-[11px] font-mono font-semibold text-slate-300 uppercase tracking-wide">APOE e4 Allele Presence</span>
@@ -243,104 +186,59 @@ export default function NeurodegenerativeModule({ inputs, patientId, savedSessio
           
           {/* Dual Risk Gauges */}
           <div className="grid grid-cols-2 gap-4">
-            {/* Alz risk gauge */}
             <div className="bg-slate-900/40 p-3.5 rounded-xl border border-slate-800/80 text-center space-y-1.5">
               <span className="text-[9px] font-mono text-slate-500 uppercase tracking-wider block">Alzheimer's Risk</span>
-              <span className={`text-xl font-mono font-extrabold block ${severityTextColor(alzheimerRisk)}`}>
-                {alzheimerRisk}%
-              </span>
-              <span className="text-[9px] font-mono text-slate-400 block bg-slate-950 py-1 px-1.5 rounded truncate uppercase tracking-wider border border-slate-900">
-                {alzheimerStage}
+              <span className="text-xl font-mono font-extrabold block text-slate-400">Not available</span>
+              <span className="text-[9px] font-mono text-slate-400 block bg-slate-950 py-1 px-1.5 rounded uppercase tracking-wider border border-slate-900">
+                Model not connected
               </span>
             </div>
-            {/* PD risk gauge */}
             <div className="bg-slate-900/40 p-3.5 rounded-xl border border-slate-800/80 text-center space-y-1.5">
               <span className="text-[9px] font-mono text-slate-500 uppercase tracking-wider block">Parkinson's Risk</span>
-              <span className={`text-xl font-mono font-extrabold block ${severityTextColor(parkinsonRisk)}`}>
-                {parkinsonRisk}%
-              </span>
-              <span className="text-[9px] font-mono text-slate-400 block bg-slate-950 py-1 px-1.5 rounded truncate uppercase tracking-wider border border-slate-900">
-                {parkinsonStage}
+              <span className="text-xl font-mono font-extrabold block text-slate-400">Not available</span>
+              <span className="text-[9px] font-mono text-slate-400 block bg-slate-950 py-1 px-1.5 rounded uppercase tracking-wider border border-slate-900">
+                Model not connected
               </span>
             </div>
           </div>
 
-          {/* Historical Cognitive Trend (Recharts) */}
           <div className="bg-slate-900/40 p-4 rounded-xl border border-slate-800/80 space-y-3">
             <div className="flex justify-between items-center">
               <span className="text-xs font-mono text-slate-400 uppercase">Cognitive Score Progression</span>
-              <span className="text-[10px] font-mono text-emerald-400">Historical Trend</span>
+              <span className="text-[10px] font-mono text-amber-400">Model unavailable</span>
             </div>
-            <div className="h-32 w-full">
-              <ResponsiveContainer width="100%" height="100%">
-                <LineChart data={historicalTrendData} margin={{ top: 5, right: 10, left: -20, bottom: 0 }}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" vertical={false} />
-                  <XAxis dataKey="date" stroke="#64748b" fontSize={9} tickLine={false} axisLine={false} />
-                  <YAxis stroke="#64748b" fontSize={9} tickLine={false} axisLine={false} domain={[0, 30]} />
-                  <Tooltip 
-                    contentStyle={{ backgroundColor: '#0f172a', borderColor: '#1e293b', fontSize: '10px' }}
-                    itemStyle={{ color: '#e2e8f0' }}
-                  />
-                  <Legend wrapperStyle={{ fontSize: '10px' }} />
-                  <Line type="monotone" dataKey="MMSE" stroke="#3b82f6" strokeWidth={2} dot={{ r: 3, fill: '#1e3a8a' }} activeDot={{ r: 5 }} />
-                  <Line type="monotone" dataKey="MoCA" stroke="#10b981" strokeWidth={2} dot={{ r: 3, fill: '#064e3b' }} activeDot={{ r: 5 }} />
-                </LineChart>
-              </ResponsiveContainer>
-            </div>
+            {historicalTrendData.length > 0 ? (
+              <div className="h-32 w-full">
+                <ResponsiveContainer width="100%" height="100%">
+                  <LineChart data={historicalTrendData} margin={{ top: 5, right: 10, left: -20, bottom: 0 }}>
+                    <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" vertical={false} />
+                    <XAxis dataKey="date" stroke="#64748b" fontSize={9} tickLine={false} axisLine={false} />
+                    <YAxis stroke="#64748b" fontSize={9} tickLine={false} axisLine={false} domain={[0, 30]} />
+                    <Tooltip 
+                      contentStyle={{ backgroundColor: '#0f172a', borderColor: '#1e293b', fontSize: '10px' }}
+                      itemStyle={{ color: '#e2e8f0' }}
+                    />
+                    <Legend wrapperStyle={{ fontSize: '10px' }} />
+                    <Line type="monotone" dataKey="MMSE" stroke="#3b82f6" strokeWidth={2} dot={{ r: 3, fill: '#1e3a8a' }} activeDot={{ r: 5 }} />
+                    <Line type="monotone" dataKey="MoCA" stroke="#10b981" strokeWidth={2} dot={{ r: 3, fill: '#064e3b' }} activeDot={{ r: 5 }} />
+                  </LineChart>
+                </ResponsiveContainer>
+              </div>
+            ) : (
+              <div className="rounded-lg border border-slate-800 bg-slate-950/50 px-3 py-4 text-[11px] text-slate-400 font-sans leading-relaxed">
+                No historical model outputs are available yet. A versioned inference endpoint must be mounted before longitudinal trend scores can be rendered.
+              </div>
+            )}
           </div>
 
-          {/* 5-Year Disease Progression Projection */}
           <div className="bg-slate-900/40 p-4 rounded-xl border border-slate-800/80 space-y-3 flex-1 flex flex-col justify-center">
             <div className="flex justify-between items-center">
-              <span className="text-xs font-mono text-slate-400 uppercase">5-Year Alzheimer's Progression Curve</span>
-              <span className="text-[10px] font-mono text-amber-400">Projection Line</span>
+              <span className="text-xs font-mono text-slate-400 uppercase">5-Year Progression</span>
+              <span className="text-[10px] font-mono text-amber-400">Model unavailable</span>
             </div>
-
-            <div className="bg-slate-900/60 rounded-lg border border-slate-900/80 p-2 relative h-[90px] flex items-center justify-center">
-              <svg width="100%" height="100%" viewBox={`0 0 ${width} ${height}`} className="overflow-visible">
-                {/* Grid lines */}
-                <line x1="10" y1="10" x2={width - 10} y2="10" stroke="#1e293b" strokeWidth="0.5" strokeDasharray="2 2" />
-                <line x1="10" y1="40" x2={width - 10} y2="40" stroke="#1e293b" strokeWidth="0.5" strokeDasharray="2 2" />
-                <line x1="10" y1="70" x2={width - 10} y2="70" stroke="#1e293b" strokeWidth="0.5" strokeDasharray="2 2" />
-
-                {/* Progression Line */}
-                <polyline
-                  fill="none"
-                  stroke="#f59e0b"
-                  strokeWidth="2.5"
-                  points={points}
-                  className="transition-all duration-700"
-                />
-
-                {/* Data Points */}
-                {progressionFiveYears.map((val, idx) => {
-                  const x = (idx / 4) * (width - 20) + 10;
-                  const y = height - (val / 100) * (height - 20) - 10;
-                  return (
-                    <g key={idx}>
-                      <circle
-                        cx={x}
-                        cy={y}
-                        r="4"
-                        fill="#172554"
-                        stroke="#f59e0b"
-                        strokeWidth="1.5"
-                      />
-                      <text x={x} y={y - 8} fill="#f3f4f6" fontSize="8" fontFamily="monospace" textAnchor="middle">
-                        {Math.round(val)}%
-                      </text>
-                    </g>
-                  );
-                })}
-              </svg>
-            </div>
-
-            <div className="flex justify-between text-[9px] font-mono text-slate-500 px-1">
-              <span>Year 1</span>
-              <span>Year 2</span>
-              <span>Year 3</span>
-              <span>Year 4</span>
-              <span>Year 5 (Prognosis)</span>
+            <div className="rounded-lg border border-slate-800 bg-slate-950/50 px-3 py-4 text-[11px] text-slate-400 font-sans leading-relaxed">
+              <p className="mb-2">Live projection curves are not available until the backend exposes a versioned neurodegenerative inference endpoint.</p>
+              <p className="text-[10px] font-mono uppercase tracking-wider text-slate-500">Model: {placeholderModel.name} • Version: {placeholderModel.version}</p>
             </div>
           </div>
         </div>

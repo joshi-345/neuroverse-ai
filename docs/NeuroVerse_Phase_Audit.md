@@ -34,9 +34,9 @@ The NeuroVerse AI repository now functions as a verified research-preview platfo
 | Medical data cleaning & preprocessing | Architecture and workflow documentation | Documented |
 | Exploratory data analysis | Interactive visual analytics modules | Implemented |
 | Feature engineering | Conceptual design documented | Planned for engineering implementation |
-| Classical ML platform | Conceptual architecture documented | Planned |
+| Classical ML platform | Synthetic baseline training, model card generation, and verification tests | Prototype |
 | Deep learning platform | Architecture documentation present | Planned |
-| Explainable AI platform | Architecture documentation present | Planned |
+| Explainable AI platform | Prototype MRI AD explainability pipeline implemented for synthetic validation | Prototype |
 | Backend & microservices | Working prototype API | Implemented |
 | Frontend platform | Working React application | Implemented |
 | Data platform & database | Architecture documentation present | Planned |
@@ -50,6 +50,7 @@ The NeuroVerse AI repository now functions as a verified research-preview platfo
 - The production build succeeds.
 - The runtime server is serving API endpoints.
 - The frontend renders the neuroscience modules.
+- The repository now includes a prototype MRI AD segmentation, explainability, and integrated pipeline service.
 - The repository contains architecture guidance aligned with the provided prompt.
 
 ## What Remains for Full Enterprise Completion

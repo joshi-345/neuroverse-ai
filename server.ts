@@ -5,6 +5,7 @@ import dotenv from "dotenv";
 import { createServer as createViteServer } from "vite";
 import { GoogleGenAI } from "@google/genai";
 import { clearSession, createSession, currentSession, login, requireAuth, requireConsent, signup } from "./server/auth";
+import { createAuditReportRecord } from "./src/lib/reportAudit";
 
 dotenv.config();
 
@@ -28,7 +29,14 @@ function getGeminiClient(): GoogleGenAI {
   return aiClient;
 }
 
-function buildOfflineFallback(kind: "chat" | "report" | "research", context?: any): string {
+interface GeminiFallbackContext {
+  patient?: {
+    name?: string;
+    clinicalNotes?: string;
+  };
+}
+
+function buildOfflineFallback(kind: "chat" | "report" | "research", context?: GeminiFallbackContext): string {
   const patientName = context?.patient?.name ?? "Research Subject";
   const clinicalSummary = context?.patient?.clinicalNotes ?? "No clinical context supplied.";
 
@@ -78,7 +86,7 @@ async function respondWithGemini(options: {
   res: Response;
   responseKey: "text" | "report";
   fallbackKind: "chat" | "report" | "research";
-  fallbackContext?: any;
+  fallbackContext?: GeminiFallbackContext;
   errorLabel: string;
   run: (ai: GoogleGenAI) => Promise<string | undefined>;
 }): Promise<void> {
@@ -87,8 +95,9 @@ async function respondWithGemini(options: {
     const ai = getGeminiClient();
     const text = await run(ai);
     res.json({ [responseKey]: text });
-  } catch (error: any) {
-    console.warn(errorLabel, error?.message || error);
+  } catch (error: unknown) {
+    const message = error instanceof Error ? error.message : "Unknown Gemini error";
+    console.warn(errorLabel, message);
     res.json({
       [responseKey]: buildOfflineFallback(fallbackKind, fallbackContext),
       mode: "offline-demo",
@@ -230,6 +239,35 @@ Remember: Draft this with the technical rigor of a leading clinical neuroscienti
         return response.text;
       },
     });
+  });
+
+  app.post("/api/reports/audit", requireAuth(["clinician", "admin"]), requireConsent, (req, res) => {
+    const { patientId, sessionId, reportType, sourceReferences, clinicianSignOff, content, modelVersion } = req.body as {
+      patientId?: string;
+      sessionId?: string;
+      reportType?: string;
+      sourceReferences?: Array<{ kind: string; id: string; label?: string }>;
+      clinicianSignOff?: string;
+      content?: string;
+      modelVersion?: string;
+    };
+
+    if (!patientId || !sessionId) {
+      res.status(400).json({ error: "patientId and sessionId are required" });
+      return;
+    }
+
+    const record = createAuditReportRecord({
+      patientId,
+      sessionId,
+      reportType: reportType ?? "General_Clinical",
+      sourceReferences: sourceReferences ?? [{ kind: "patient_profile", id: patientId }],
+      clinicianSignOff: clinicianSignOff ?? "Pending clinician review",
+      content: content ?? "Server-generated report placeholder",
+      modelVersion: modelVersion ?? "neuroverse-report-v1",
+    });
+
+    res.status(201).json({ report: record });
   });
 
   // AI Research search with Google Search Grounding
