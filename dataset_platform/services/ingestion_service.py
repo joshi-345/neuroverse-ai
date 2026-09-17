@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Any
 from uuid import UUID
 
-from fastapi import UploadFile
+from fastapi import HTTPException, UploadFile
 
 from dataset_platform.models.ingestion import (
     DuplicateReport,
@@ -73,7 +73,10 @@ class IngestionService:
         return {"filename": filename, "size_bytes": len(payload)}
 
     def _write_payload(self, job: IngestionJob, file_entry: IngestionFile, payload: bytes) -> str:
-        destination = self.root_dir / str(job.id) / file_entry.relative_path
+        base = (self.root_dir / str(job.id)).resolve()
+        destination = (base / file_entry.relative_path).resolve()
+        if destination != base and base not in destination.parents:
+            raise HTTPException(status_code=400, detail="Invalid file path in upload")
         destination.parent.mkdir(parents=True, exist_ok=True)
         destination.write_bytes(payload)
         return str(destination)

@@ -22,7 +22,12 @@ class StorageService:
     def _storage_path(self, modality: str, layer: str, filename: str) -> str:
         safe_modality = modality.lower().replace(" ", "-")
         safe_layer = layer.lower().replace(" ", "-")
-        return str(self.root_dir / safe_layer / safe_modality / filename)
+        safe_filename = os.path.basename(filename) or "upload.bin"
+        base = self.root_dir.resolve()
+        destination = (base / safe_layer / safe_modality / safe_filename).resolve()
+        if base not in destination.parents:
+            raise HTTPException(status_code=400, detail="Invalid storage path")
+        return str(destination)
 
     def upload_object(self, file: UploadFile, payload: dict[str, Any]) -> StorageObject:
         data = file.file.read()
